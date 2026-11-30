@@ -22,6 +22,6 @@ jobs:
         with:
           fetch-depth: 0 # Depth 0 required for branch-based versioning
       - name: Publish Hot Fix
-        uses: DEFRA/cdp-build-action/build-hotfix@dfb527d1bca7591fbbfd32ac007557745e888cf2 # main
+        uses: DEFRA/cdp-build-action/build-hotfix@e48f64a5c90fe53773bce0bd5d8195fbd19aae95 # main
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
