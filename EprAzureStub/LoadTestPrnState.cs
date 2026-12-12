@@ -147,6 +147,14 @@ public sealed class LoadTestPrnState
                 );
             }
 
+            if (query.ObligationYear is { } assignedYear)
+            {
+                matches = matches.Where(prn =>
+                    int.TryParse(prn.ObligationYear, CultureInfo.InvariantCulture, out var obligationYear)
+                    && obligationYear == assignedYear
+                );
+            }
+
             matches = matches.Where(Filter(query.FilterBy));
 
             if (query.AcceptableIntoYear is { } year)
@@ -580,7 +588,8 @@ public sealed record PrnSearchQuery(
     string? Search,
     string? FilterBy,
     string? SortBy,
-    int? AcceptableIntoYear
+    int? AcceptableIntoYear,
+    int? ObligationYear = null
 );
 
 /// <summary>The PRN common backend's PaginatedResponseDto of PrnDto.</summary>
