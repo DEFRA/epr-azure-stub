@@ -115,7 +115,8 @@ public static class EprPrnCommonBackendEndpoints
                 string? search = null,
                 string? filterBy = null,
                 string? sortBy = null,
-                int? acceptableIntoYear = null
+                int? acceptableIntoYear = null,
+                int? obligationYear = null
             ) =>
             {
                 // As the backend: no organisation is unauthorised, and a year outside 2023-2050 is invalid.
@@ -131,13 +132,21 @@ public static class EprPrnCommonBackendEndpoints
                     );
                 }
 
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear)
+                {
+                    return Results.BadRequest(
+                        $"obligationYear must be from {MinimumAcceptableIntoYear} to {MaximumAcceptableIntoYear}."
+                    );
+                }
+
                 var query = new PrnSearchQuery(
                     Math.Max(1, page),
                     Math.Max(1, pageSize),
                     search,
                     filterBy,
                     sortBy,
-                    acceptableIntoYear
+                    acceptableIntoYear,
+                    obligationYear
                 );
 
                 // The backend answers an organisation with no notes with an empty page, not a not-found.
