@@ -167,3 +167,14 @@ cursor marks the result truncated, conservatively across all runs. Use one repli
 Restrict the inspection endpoint to the perf-test runner at ingress:
 responses include names and recipient addresses. The perf-test runner produces
 an HTML view and JSON snapshot; they demonstrate stub acceptance, not delivery.
+
+### PRN export comparison
+
+A leased session can request `exportAccountType` of `cso` or `dp` on
+`POST /admin/load-test-sessions`. Include four extra users of that type
+in the requested counts. Only the last four allocations of that role carry
+`exportNoteCount` (6000, 100, 500 and 3300 in order). Four fifths of each
+sample belong to the current compliance year, the rest to the previous year.
+This keeps the input stable as the export implementation changes.
+An existing session cannot switch datasets. Omit the field for ordinary
+sessions. Fixture accounts and configured default counts are unchanged.

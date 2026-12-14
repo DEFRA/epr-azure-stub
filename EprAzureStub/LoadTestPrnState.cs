@@ -293,7 +293,8 @@ public sealed class LoadTestPrnState
         bool IsComplianceScheme,
         string? RecipientName,
         Guid? ActiveRunId,
-        int RunsEnded
+        int RunsEnded,
+        int? ExportNoteCount = null
     );
 
     // Reads the session outside _sync (see the lock order on the class). The allocation is checked on
@@ -326,7 +327,8 @@ public sealed class LoadTestPrnState
             allocation.IsComplianceScheme,
             allocation.ComplianceSchemeName ?? allocation.OrganisationName,
             activeRunId,
-            runsEnded
+            runsEnded,
+            allocation.ExportNoteCount
         );
     }
 
@@ -386,7 +388,8 @@ public sealed class LoadTestPrnState
     {
         if (!store.TryGetValue(owner.OrganisationId, out var prns))
         {
-            prns = Generate(owner.OrganisationId, recipientName, NotesFor(owner), timeProvider.GetUtcNow());
+            prns = Generate(owner.OrganisationId, recipientName, owner.ExportNoteCount ?? NotesFor(owner),
+                timeProvider.GetUtcNow(), exportSample: owner.ExportNoteCount.HasValue);
             store[owner.OrganisationId] = prns;
         }
 
@@ -403,7 +406,7 @@ public sealed class LoadTestPrnState
     /// cancelled, a few from the previous compliance year and some December waste. In the December
     /// window some December waste is this year's, so it can be accepted into this year or the next.
     /// </summary>
-    internal static List<StubPrn> Generate(Guid organisationId, string recipientName, int count, DateTimeOffset now)
+    internal static List<StubPrn> Generate(Guid organisationId, string recipientName, int count, DateTimeOffset now, bool exportSample = false)
     {
         var complianceYear = PrnAcceptanceYearRule.ComplianceYear(now);
         var inDecemberWindow = now >= new DateTimeOffset(complianceYear, 12, 1, 0, 0, 0, TimeSpan.Zero);
@@ -417,6 +420,13 @@ public sealed class LoadTestPrnState
             var obligationYear = decemberWaste
                 ? (inDecemberWindow && index % 16 == 5 ? complianceYear : complianceYear - 1)
                 : (index % 12 == 11 ? complianceYear - 1 : complianceYear);
+            // Keep the selected-year row count stable across the December choice window.
+            if (exportSample)
+            {
+                obligationYear = index % 5 == 0 ? complianceYear - 1 : complianceYear;
+                decemberWaste = false;
+            }
+
             var status = (index % 10) switch
             {
                 7 => Accepted,
