@@ -121,9 +121,20 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
     public LoadTestSessionInitialisationResult Initialise(
         Guid runId,
         int directProducerUserCount,
-        int complianceSchemeUserCount
+        int complianceSchemeUserCount,
+        string? exportAccountType = null
     )
     {
+        if (exportAccountType is not null && !(exportAccountType switch
+        {
+            "cso" => complianceSchemeUserCount >= 4,
+            "dp" => directProducerUserCount >= 4,
+            _ => false,
+        }))
+        {
+            throw new ArgumentOutOfRangeException(nameof(exportAccountType));
+        }
+
         var totalUserCount = (long)directProducerUserCount + complianceSchemeUserCount;
 
         if (
@@ -157,7 +168,7 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
                 (int)totalUserCount,
                 directProducerUserCount,
                 complianceSchemeUserCount,
-                CreateAllocations(directProducerUserCount, complianceSchemeUserCount)
+                CreateAllocations(directProducerUserCount, complianceSchemeUserCount, exportAccountType)
             );
 
             _session = session;
@@ -273,7 +284,8 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
 
     private List<LoadTestOrganisationAllocation> CreateAllocations(
         int directProducerUserCount,
-        int complianceSchemeUserCount
+        int complianceSchemeUserCount,
+        string? exportAccountType
     )
     {
         var allocations = new List<LoadTestOrganisationAllocation>();
@@ -282,6 +294,18 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
             allocations.Add(CreateAllocation(false, userIndex));
         for (var userIndex = 0; userIndex < complianceSchemeUserCount; userIndex++)
             allocations.Add(CreateAllocation(true, userIndex));
+        if (exportAccountType is not null)
+        {
+            // The runner reserves the final four slots of one role, separate from scheduled users.
+            int[] counts = [6_000, 100, 500, 3_300];
+            var end = exportAccountType == "cso" ? allocations.Count : directProducerUserCount;
+            for (var i = 0; i < counts.Length; i++)
+            {
+                var index = end - counts.Length + i;
+                allocations[index] = allocations[index] with { ExportNoteCount = counts[i] };
+            }
+        }
+
         return allocations;
     }
 
@@ -380,7 +404,8 @@ public sealed record LoadTestRunLeaseResponse(
 public sealed record LoadTestSessionInitialisationRequest(
     Guid RunId,
     int DirectProducerUserCount,
-    int ComplianceSchemeUserCount
+    int ComplianceSchemeUserCount,
+    string? ExportAccountType = null
 );
 
 public sealed record LoadTestSessionResponse(
@@ -407,5 +432,8 @@ public sealed record LoadTestOrganisationAllocation(
     string ReferenceNumber
 )
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExportNoteCount { get; init; }
+
     public bool IsComplianceScheme => OperatorOrganisationId.HasValue;
 }

@@ -161,7 +161,8 @@ public static class LoadTestControlEndpoints
                     var result = loadTestSessionState.Initialise(
                         request.RunId,
                         request.DirectProducerUserCount,
-                        request.ComplianceSchemeUserCount
+                        request.ComplianceSchemeUserCount,
+                        request.ExportAccountType
                     );
 
                     if (result.Response is null)
@@ -175,6 +176,17 @@ public static class LoadTestControlEndpoints
                     }
 
                     var response = result.Response;
+                    if (result.Existing)
+                    {
+                        var reserved = response.Users.SelectMany(user => user.Allocations)
+                            .FirstOrDefault(allocation => allocation.ExportNoteCount.HasValue);
+                        var role = reserved is null ? null : reserved.IsComplianceScheme ? "cso" : "dp";
+                        if (role != request.ExportAccountType)
+                        {
+                            return Results.Conflict(new { message = "The active session uses a different PRN dataset." });
+                        }
+                    }
+
                     loggerFactory
                         .CreateLogger(nameof(LoadTestControlEndpoints))
                         .LogInformation(
@@ -186,6 +198,10 @@ public static class LoadTestControlEndpoints
                         );
 
                     return Results.Ok(response);
+                }
+                catch (ArgumentOutOfRangeException error) when (error.ParamName == "exportAccountType")
+                {
+                    return Results.BadRequest(new { message = "Reserve four allocations for exportAccountType dp or cso." });
                 }
                 catch (ArgumentOutOfRangeException)
                 {

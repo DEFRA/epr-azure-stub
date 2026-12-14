@@ -346,6 +346,46 @@ public class LoadTestPrnStateTests
         Assert.All(paper.Items, prn => Assert.Equal("AWAITINGACCEPTANCE", prn.PrnStatus));
     }
 
+    [Theory]
+    [InlineData("cso")]
+    [InlineData("dp")]
+    public async Task ExportSizes_ReserveOnlyTheLastFourAllocationsOfTheRequestedRole(string role)
+    {
+        using var factory = Factory(new MutableTimeProvider(DecemberChoiceWindow));
+        using var client = factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var runId = Guid.NewGuid();
+        await StartRun(client, runId);
+        const string path = "/admin/load-test-sessions";
+        var request = new LoadTestSessionInitialisationRequest(runId, 5, 5, role);
+        var invalid = await client.PostAsJsonAsync(path, request with { DirectProducerUserCount = 3, ComplianceSchemeUserCount = 3 }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var response = await client.PostAsJsonAsync(path, request, token);
+        var session = (await response.Content.ReadFromJsonAsync<LoadTestSessionResponse>(token))!;
+        var allocations = session.Users.SelectMany(user => user.Allocations)
+            .OrderBy(a => a.IsComplianceScheme).ThenBy(a => a.UserIndex).ToList();
+        var samples = allocations.Where(a => a.ExportNoteCount.HasValue).ToList();
+        Assert.Equal(new int?[] { 6000, 100, 500, 3300 }, samples.Select(a => a.ExportNoteCount));
+        Assert.All(samples, a => Assert.Equal(role == "cso", a.IsComplianceScheme));
+        Assert.Equal(1000, (await Search(client, "", allocations[0].OrganisationId)).TotalItems);
+        foreach (var allocation in samples)
+        {
+            var pages = allocation.ExportNoteCount!.Value / 100;
+            var last = await Search(client, $"page={pages}&pageSize=100", allocation.OrganisationId);
+            Assert.Equal(allocation.ExportNoteCount, last.TotalItems);
+            Assert.Equal(100, last.Items.Count);
+            var all = await Search(client, "pageSize=10000", allocation.OrganisationId);
+            Assert.Equal(pages * 80, all.Items.Count(note => note.PrnNumber[2..4] == "26"));
+            Assert.Empty((await Search(client, $"page={pages + 1}&pageSize=100", allocation.OrganisationId)).Items);
+        }
+
+        Assert.Equal(1000, (await Search(client, "")).TotalItems);
+        var retry = await client.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var conflict = await client.PostAsJsonAsync(path, request with { ExportAccountType = null }, token);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+    }
+
     [Fact]
     public async Task ComplianceSchemes_GetPrnsPerComplianceScheme_AndDirectProducersPrnsPerOrganisation()
     {
