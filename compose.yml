@@ -23,7 +23,7 @@ services:
       - cdp-tenant
 
   mongodb:
-    image: mongo:7.0.43@sha256:9854f7139445d766a9523571d6f047530c45547460ffcf8259eb2bf4264632ca
+    image: mongo:7.0.50@sha256:3210401160ca092340cc794e2c26a428032b9b7b17cefc96a7e347d894bb1e02
     networks:
       - cdp-tenant
     ports:
