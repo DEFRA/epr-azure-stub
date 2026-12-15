@@ -162,7 +162,8 @@ public static class LoadTestControlEndpoints
                         request.RunId,
                         request.DirectProducerUserCount,
                         request.ComplianceSchemeUserCount,
-                        request.ExportAccountType
+                        request.ExportAccountType,
+                        request.PrnLatency
                     );
 
                     if (result.Response is null)
@@ -178,6 +179,11 @@ public static class LoadTestControlEndpoints
                     var response = result.Response;
                     if (result.Existing)
                     {
+                        if (response.PrnLatency != request.PrnLatency)
+                        {
+                            return Results.Conflict(new { message = "The active session has different PRN latency." });
+                        }
+
                         var reserved = response.Users.SelectMany(user => user.Allocations)
                             .FirstOrDefault(allocation => allocation.ExportNoteCount.HasValue);
                         var role = reserved is null ? null : reserved.IsComplianceScheme ? "cso" : "dp";
@@ -190,14 +196,19 @@ public static class LoadTestControlEndpoints
                     loggerFactory
                         .CreateLogger(nameof(LoadTestControlEndpoints))
                         .LogInformation(
-                            "{LoadTestSessionAction} load-test organisation mappings for run {LoadTestRunId}: {DirectProducerUserCount} direct producer and {ComplianceSchemeUserCount} compliance scheme users.",
+                            "{LoadTestSessionAction} load-test organisation mappings for run {LoadTestRunId}: {DirectProducerUserCount} direct producer and {ComplianceSchemeUserCount} compliance scheme users. PRN latency {PrnLatency}.",
                             result.Existing ? "Reused" : "Initialised",
                             response.RunId,
                             response.DirectProducerUserCount,
-                            response.ComplianceSchemeUserCount
+                            response.ComplianceSchemeUserCount,
+                            response.PrnLatency ?? "off"
                         );
 
                     return Results.Ok(response);
+                }
+                catch (ArgumentOutOfRangeException error) when (error.ParamName == "prnLatency")
+                {
+                    return Results.BadRequest(new { message = "Use lower or higher for prnLatency, or omit it." });
                 }
                 catch (ArgumentOutOfRangeException error) when (error.ParamName == "exportAccountType")
                 {
