@@ -15,6 +15,13 @@ This is a .NET 10 ASP.NET Core minimal API.
 - `EprAzureStub/Endpoints.cs` contains top-level endpoint registration, with route groups organised by upstream service.
 - `EprAzureStub.Test` contains the test project for endpoint coverage.
 
+## OAuth token lifetime
+
+`POST /oauth2/v2.0/token` returns a fixed `expires_in` of 3,600 seconds.
+This is the lower end of [Microsoft Entra’s default 60–90 minute range](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#token-lifetime).
+A fixed value keeps tests repeatable and gives Waste Obligations 59 minutes
+of token reuse after its one-minute refresh margin.
+
 ## Running
 
 ```bash

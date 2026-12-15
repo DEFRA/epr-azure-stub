@@ -37,7 +37,7 @@ public class OAuthEndpointsTests(WebApplicationFactory<Program> factory)
         );
         Assert.NotNull(body);
         Assert.Equal("access_token", body.AccessToken);
-        Assert.Equal(60, body.ExpiresIn);
+        Assert.Equal(3_600, body.ExpiresIn);
     }
 
     [Fact]
