@@ -443,6 +443,74 @@ public class LoadTestPrnStateTests
         );
     }
 
+    private sealed class RecordingClock : TimeProvider
+    {
+        public readonly List<double> Delays = [];
+        public override DateTimeOffset GetUtcNow() => DecemberChoiceWindow;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Delays.Add(dueTime.TotalMilliseconds);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, 0, 0)]
+    [InlineData("lower", 65, 4855)]
+    [InlineData("higher", 174, 12273)]
+    public async Task PrnLatency_IsOptInAndLimitedToTheActiveAllocation(string? mode, int first, int total)
+    {
+        var clock = new RecordingClock();
+        using var factory = Factory(clock);
+        using var client = factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var runId = Guid.NewGuid();
+        await StartRun(client, runId);
+        const string path = "/admin/load-test-sessions";
+        var request = new LoadTestSessionInitialisationRequest(runId, 1, 0, PrnLatency: mode);
+        var invalid = await client.PostAsJsonAsync(path, request with { PrnLatency = "other" }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var response = await client.PostAsJsonAsync(path, request, token);
+        var session = (await response.Content.ReadFromJsonAsync<LoadTestSessionResponse>(token))!;
+        Assert.Equal(mode, session.PrnLatency);
+        var org = session.Users.SelectMany(u => u.Allocations).Single().OrganisationId;
+        var retry = await client.PostAsJsonAsync(path, request, token);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var conflict = await client.PostAsJsonAsync(path, request with { PrnLatency = mode is null ? "lower" : null }, token);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        await Search(client, "pageSize=100");
+        await Search(client, "pageSize=20", org);
+        await Search(client, "pageSize=100&page=61", org);
+        Assert.Empty(clock.Delays);
+        var page = await Search(client, "pageSize=100&filterBy=awaiting-all", org);
+        var id = page.Items.First(x => !x.DecemberWaste).ExternalId;
+        using var detail = new HttpRequestMessage(HttpMethod.Get, $"{Base}/{id}");
+        detail.Headers.Add(OrganisationHeader, org.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(detail, token)).StatusCode);
+        using var write = new HttpRequestMessage(HttpMethod.Post, $"{Base}/status")
+        {
+            Content = JsonContent.Create(new[] { new { prnId = id, status = "REJECTED" } }),
+        };
+        write.Headers.Add(OrganisationHeader, org.ToString());
+        write.Headers.Add("X-EPR-USER", LoadTestSessionState.DirectProducerUserId.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(write, token)).StatusCode);
+        Assert.Equal(mode is null ? Array.Empty<double>() : [first, 7, 64], clock.Delays);
+        Assert.Equal(total, Enumerable.Range(1, 60).Sum(i => LoadTestSessionState.DelayMs(
+            mode, LoadTestSessionState.PrnOperation.Search, i)));
+
+        clock.Delays.Clear();
+        var state = factory.Services.GetRequiredService<LoadTestSessionState>();
+        if (mode is not null)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                state.DelayPrnAsync(org, LoadTestSessionState.PrnOperation.Search, new CancellationToken(true)));
+        }
+        state.ReleaseRunLease(runId);
+        await Search(client, "pageSize=100", org);
+        Assert.Empty(clock.Delays);
+    }
+
     private static WebApplicationFactory<Program> Factory(TimeProvider clock, LoadTestOptions? options = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {

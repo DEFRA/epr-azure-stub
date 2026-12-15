@@ -178,3 +178,29 @@ sample belong to the current compliance year, the rest to the previous year.
 This keeps the input stable as the export implementation changes.
 An existing session cannot switch datasets. Omit the field for ordinary
 sessions. Fixture accounts and configured default counts are unchanged.
+
+### Simulated Azure PRN latency
+
+Omit `prnLatency` on `POST /admin/load-test-sessions` for normal behaviour.
+A leased run can select `lower` or `higher`. The response confirms the mode.
+Unknown values return 400. Changing mode on an existing session returns 409.
+Only allocated organisations are eligible. Releasing or expiring the lease
+removes the setting. Fixture accounts, OAuth and organisation calls are unchanged.
+
+| PRN backend request | Added delay |
+| --- | --- |
+| Search, page size 100, pages 1–60 | Ordered page samples, 4,855 ms total for lower or 12,273 ms for higher |
+| Detail GET | 7 ms per request |
+| Status POST | 64 ms per request, including a batch |
+| Other requests | None |
+
+The two search sequences come from 60-page exports observed on 14 and 11
+December 2026 (7,338 and 14,840 ms at the frontend). Each delay is the
+production PRN client attempt minus the corresponding undelayed perf-test
+attempt from the 3,479 ms export, rounded to whole milliseconds and floored
+at zero. The search request cannot distinguish CSV downloads from setup
+or other searches with the same page size. All use the same page sequence.
+The detail and status delays use median differences from 67 production pairs
+and 45 perf-test reads and 12 writes. They omit tail variation.
+These are repeatable scenarios. Neither represents a frequency estimate
+or a prediction of end-to-end time.

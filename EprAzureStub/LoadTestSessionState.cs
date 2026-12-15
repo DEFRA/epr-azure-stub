@@ -122,9 +122,15 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
         Guid runId,
         int directProducerUserCount,
         int complianceSchemeUserCount,
-        string? exportAccountType = null
+        string? exportAccountType = null,
+        string? prnLatency = null
     )
     {
+        if (prnLatency is not (null or "lower" or "higher"))
+        {
+            throw new ArgumentOutOfRangeException(nameof(prnLatency));
+        }
+
         if (exportAccountType is not null && !(exportAccountType switch
         {
             "cso" => complianceSchemeUserCount >= 4,
@@ -168,6 +174,7 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
                 (int)totalUserCount,
                 directProducerUserCount,
                 complianceSchemeUserCount,
+                prnLatency,
                 CreateAllocations(directProducerUserCount, complianceSchemeUserCount, exportAccountType)
             );
 
@@ -346,6 +353,7 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
         int UserCount,
         int DirectProducerUserCount,
         int ComplianceSchemeUserCount,
+        string? PrnLatency,
         IReadOnlyList<LoadTestOrganisationAllocation> Allocations
     )
     {
@@ -359,7 +367,8 @@ public sealed partial class LoadTestSessionState(TimeProvider timeProvider, IOpt
                 [
                     CreateUserAllocationsResponse(DirectProducerUserId),
                     CreateUserAllocationsResponse(ComplianceSchemeUserId),
-                ]
+                ],
+                PrnLatency
             );
         }
 
@@ -405,7 +414,8 @@ public sealed record LoadTestSessionInitialisationRequest(
     Guid RunId,
     int DirectProducerUserCount,
     int ComplianceSchemeUserCount,
-    string? ExportAccountType = null
+    string? ExportAccountType = null,
+    string? PrnLatency = null
 );
 
 public sealed record LoadTestSessionResponse(
@@ -413,7 +423,9 @@ public sealed record LoadTestSessionResponse(
     int UserCount,
     int DirectProducerUserCount,
     int ComplianceSchemeUserCount,
-    IReadOnlyList<LoadTestUserAllocationsResponse> Users
+    IReadOnlyList<LoadTestUserAllocationsResponse> Users,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? PrnLatency = null
 );
 
 public sealed record LoadTestUserAllocationsResponse(

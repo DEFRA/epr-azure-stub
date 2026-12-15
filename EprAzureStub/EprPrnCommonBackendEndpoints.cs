@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using static EprAzureStub.LoadTestSessionState;
 
 namespace EprAzureStub;
 
@@ -107,9 +108,11 @@ public static class EprPrnCommonBackendEndpoints
 
         group.MapGet(
             "/api/v1/prn/search",
-            (
+            async (
                 [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
                 LoadTestPrnState prnState,
+                LoadTestSessionState session,
+                CancellationToken cancellation,
                 int page = 1,
                 int pageSize = 10,
                 string? search = null,
@@ -131,6 +134,11 @@ public static class EprPrnCommonBackendEndpoints
                     );
                 }
 
+                if (pageSize == 100)
+                {
+                    await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, page);
+                }
+
                 var query = new PrnSearchQuery(
                     Math.Max(1, page),
                     Math.Max(1, pageSize),
@@ -150,13 +158,20 @@ public static class EprPrnCommonBackendEndpoints
 
         group.MapGet(
             "/api/v1/prn/{prnId:guid}",
-            (Guid prnId, [FromHeader(Name = OrganisationHeader)] Guid? organisationId, LoadTestPrnState prnState) =>
+            async (
+                Guid prnId,
+                [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
+                LoadTestPrnState prnState,
+                LoadTestSessionState session,
+                CancellationToken cancellation
+            ) =>
             {
                 if (organisationId is null || organisationId == Guid.Empty)
                 {
                     return Results.BadRequest($"Missing or invalid {OrganisationHeader} header.");
                 }
 
+                await session.DelayPrnAsync(organisationId.Value, PrnOperation.Detail, cancellation);
                 var prn = prnState.GetPrn(organisationId.Value, prnId);
 
                 return prn is null ? Results.NotFound() : Results.Ok(prn);
@@ -165,11 +180,13 @@ public static class EprPrnCommonBackendEndpoints
 
         group.MapPost(
             "/api/v1/prn/status",
-            (
+            async (
                 [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
                 [FromHeader(Name = UserHeader)] Guid? userId,
                 List<PrnStatusUpdateRequest>? updates,
-                LoadTestPrnState prnState
+                LoadTestPrnState prnState,
+                LoadTestSessionState session,
+                CancellationToken cancellation
             ) =>
             {
                 if (organisationId is null || organisationId == Guid.Empty || userId is null)
@@ -189,6 +206,7 @@ public static class EprPrnCommonBackendEndpoints
                     return Results.BadRequest("Each update needs a PRN and a known status.");
                 }
 
+                await session.DelayPrnAsync(organisationId.Value, PrnOperation.Status, cancellation);
                 var result = prnState.UpdateStatuses(organisationId.Value, updates);
 
                 return result == PrnStatusUpdateResult.Updated
