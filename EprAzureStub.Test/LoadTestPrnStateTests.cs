@@ -446,7 +446,8 @@ public class LoadTestPrnStateTests
     private sealed class RecordingClock : TimeProvider
     {
         public readonly List<double> Delays = [];
-        public override DateTimeOffset GetUtcNow() => DecemberChoiceWindow;
+        public DateTimeOffset Now { get; set; } = DecemberChoiceWindow;
+        public override DateTimeOffset GetUtcNow() => Now;
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Delays.Add(dueTime.TotalMilliseconds);
@@ -506,9 +507,30 @@ public class LoadTestPrnStateTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 state.DelayPrnAsync(org, LoadTestSessionState.PrnOperation.Search, new CancellationToken(true)));
         }
-        state.ReleaseRunLease(runId);
+        if (mode == "higher")
+        {
+            clock.Now = clock.Now.AddSeconds(60);
+        }
+        else
+        {
+            state.ReleaseRunLease(runId);
+        }
         await Search(client, "pageSize=100", org);
         Assert.Empty(clock.Delays);
+    }
+
+    // Fingerprints from the paired, rounded CSV samples. Check order as well as total delay.
+    [Theory]
+    [InlineData("lower", "58AEA2D07022C99F4FE74FC4E945FB4DAB008245F04FC0D3F56489AEB84BDAD4")]
+    [InlineData("higher", "1C70BB999AB7A04A80F194EDD24F4C869D463BDB19A71A4DE59C709896DFA108")]
+    public void SearchTracePreservesTheMeasuredPageOrder(string mode, string expected)
+    {
+        int Delay(int page) => LoadTestSessionState.DelayMs(mode, LoadTestSessionState.PrnOperation.Search, page);
+        var sequence = string.Join(",", Enumerable.Range(1, 60).Select(Delay));
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sequence));
+        Assert.Equal(expected, Convert.ToHexString(hash));
+        Assert.Equal(0, Delay(0));
+        Assert.Equal(0, Delay(61));
     }
 
     private static WebApplicationFactory<Program> Factory(TimeProvider clock, LoadTestOptions? options = null) =>
