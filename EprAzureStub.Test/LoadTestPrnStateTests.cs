@@ -445,13 +445,30 @@ public class LoadTestPrnStateTests
 
     private sealed class RecordingClock : TimeProvider
     {
+        private TaskCompletionSource<ITimer>? pending;
         public readonly List<double> Delays = [];
+
+        public async Task<T> CheckWait<T>(string? mode, Func<Task<T>> send, Action? beforeRelease = null)
+        {
+            if (mode is null) return await send();
+            pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var request = send();
+            var timer = await pending.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            pending = null;
+            Assert.False(request.IsCompleted);
+            beforeRelease?.Invoke();
+            timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            return await request;
+        }
+
         public DateTimeOffset Now { get; set; } = DecemberChoiceWindow;
         public override DateTimeOffset GetUtcNow() => Now;
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Delays.Add(dueTime.TotalMilliseconds);
-            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+            var timer = base.CreateTimer(callback, state, pending is null ? TimeSpan.Zero : Timeout.InfiniteTimeSpan, period);
+            pending?.SetResult(timer);
+            return timer;
         }
     }
 
@@ -484,18 +501,23 @@ public class LoadTestPrnStateTests
         await Search(client, "pageSize=20", org);
         await Search(client, "pageSize=100&page=61", org);
         Assert.Empty(clock.Delays);
-        var page = await Search(client, "pageSize=100&filterBy=awaiting-all", org);
+        var page = await clock.CheckWait(mode, () => Search(client, "pageSize=100&filterBy=awaiting-all", org));
         var id = page.Items.First(x => !x.DecemberWaste).ExternalId;
         using var detail = new HttpRequestMessage(HttpMethod.Get, $"{Base}/{id}");
         detail.Headers.Add(OrganisationHeader, org.ToString());
-        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(detail, token)).StatusCode);
+        using var read = await clock.CheckWait(mode, () => client.SendAsync(detail, token));
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
         using var write = new HttpRequestMessage(HttpMethod.Post, $"{Base}/status")
         {
             Content = JsonContent.Create(new[] { new { prnId = id, status = "REJECTED" } }),
         };
         write.Headers.Add(OrganisationHeader, org.ToString());
         write.Headers.Add("X-EPR-USER", LoadTestSessionState.DirectProducerUserId.ToString());
-        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(write, token)).StatusCode);
+        var notes = factory.Services.GetRequiredService<LoadTestPrnState>();
+        using var written = await clock.CheckWait(mode, () => client.SendAsync(write, token),
+            () => Assert.Equal("AWAITINGACCEPTANCE", notes.GetPrn(org, id)?.PrnStatus));
+        Assert.Equal(HttpStatusCode.OK, written.StatusCode);
+        Assert.Equal("REJECTED", notes.GetPrn(org, id)?.PrnStatus);
         Assert.Equal(mode is null ? Array.Empty<double>() : [first, 7, 64], clock.Delays);
         Assert.Equal(total, Enumerable.Range(1, 60).Sum(i => LoadTestSessionState.DelayMs(
             mode, LoadTestSessionState.PrnOperation.Search, i)));
