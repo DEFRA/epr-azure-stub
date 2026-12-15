@@ -4,11 +4,14 @@ namespace EprAzureStub;
 
 public static class OAuthEndpoints
 {
+    // Use a fixed hour so clients can cache the token with a 60-second refresh margin.
+    private const int TokenLifetimeSeconds = 3_600;
+
     public static void MapOAuthEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost(
             "/oauth2/v2.0/token",
-            () => Results.Ok(new OAuthTokenResponse("access_token", 60))
+            () => Results.Ok(new OAuthTokenResponse("access_token", TokenLifetimeSeconds))
         );
     }
 
