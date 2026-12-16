@@ -28,6 +28,46 @@ public class LoadTestPrnStateTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Search_ObligationYear_FiltersAllStatusesBeforeCountingAndPaging(bool allocated)
+    {
+        using var factory = Factory(new MutableTimeProvider(DecemberChoiceWindow));
+        using var client = factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var organisationId = WasteOrganisationStubIds.SeededComplianceSchemeOrganisationGuid;
+        if (allocated)
+        {
+            var runId = Guid.NewGuid();
+            await StartRun(client, runId);
+            var response = await client.PostAsJsonAsync(
+                "/admin/load-test-sessions",
+                new LoadTestSessionInitialisationRequest(runId, 0, 1),
+                token
+            );
+            var session = (await response.Content.ReadFromJsonAsync<LoadTestSessionResponse>(token))!;
+            organisationId = session.Users.SelectMany(user => user.Allocations).Single().OrganisationId;
+        }
+
+        var all = await Search(client, "pageSize=10000", organisationId);
+        var expected = all.Items.Where(prn => prn.ObligationYear == "2025").ToList();
+        Assert.NotEmpty(expected);
+        Assert.True(expected.Count < all.TotalItems);
+        var filtered = await Search(client, "pageSize=10000&obligationYear=2025", organisationId);
+        Assert.Equal(expected.Select(prn => prn.ExternalId), filtered.Items.Select(prn => prn.ExternalId));
+        Assert.Equal(expected.Count, filtered.TotalItems);
+        var page = await Search(client, "page=2&pageSize=7&obligationYear=2025", organisationId);
+        Assert.Equal(expected.Count, page.TotalItems);
+        Assert.Equal(expected.Skip(7).Take(7).Select(prn => prn.ExternalId), page.Items.Select(prn => prn.ExternalId));
+        Assert.True(filtered.Items.Select(prn => prn.PrnStatus).Distinct().Count() > 1);
+        var absent = await Search(client, "obligationYear=2050", organisationId);
+        Assert.Empty(absent.Items);
+        Assert.Equal(0, absent.TotalItems);
+        var allAgain = await Search(client, "pageSize=10000", organisationId);
+        Assert.Equal(all.TotalItems, allAgain.TotalItems);
+    }
+
+    [Theory]
     [InlineData(2026, new[] { 2026 })]
     [InlineData(2027, new int[0])]
     [InlineData(2025, new int[0])]
@@ -115,6 +155,12 @@ public class LoadTestPrnStateTests
         Assert.NotEmpty(nextYear.Items);
         Assert.All(nextYear.Items, prn => Assert.True(prn.DecemberWaste));
         Assert.All(nextYear.Items, prn => Assert.Equal("2026", prn.ObligationYear));
+
+        var assignedThisYear = await Search(client, "filterBy=awaiting-all&pageSize=10000&acceptableIntoYear=2027&obligationYear=2026");
+        Assert.Equal(nextYear.Items.Select(prn => prn.ExternalId), assignedThisYear.Items.Select(prn => prn.ExternalId));
+        var assignedNextYear = await Search(client, "filterBy=awaiting-all&acceptableIntoYear=2027&obligationYear=2027");
+        Assert.Empty(assignedNextYear.Items);
+        Assert.Equal(0, assignedNextYear.TotalItems);
     }
 
     [Theory]
@@ -375,6 +421,9 @@ public class LoadTestPrnStateTests
             Assert.Equal(allocation.ExportNoteCount, last.TotalItems);
             Assert.Equal(100, last.Items.Count);
             var all = await Search(client, "pageSize=10000", allocation.OrganisationId);
+            var export = await Search(client, "pageSize=500&obligationYear=2026", allocation.OrganisationId);
+            Assert.Equal(pages * 80, export.TotalItems);
+            Assert.Equal(Math.Min(500, export.TotalItems), export.Items.Count);
             Assert.Equal(pages * 80, all.Items.Count(note => note.PrnNumber[2..4] == "26"));
             Assert.Empty((await Search(client, $"page={pages + 1}&pageSize=100", allocation.OrganisationId)).Items);
         }
@@ -501,6 +550,7 @@ public class LoadTestPrnStateTests
         await Search(client, "pageSize=20", org);
         await Search(client, "pageSize=100&page=61", org);
         Assert.Empty(clock.Delays);
+        await clock.CheckWait(mode, () => Search(client, "pageSize=500&obligationYear=2026", org));
         var page = await clock.CheckWait(mode, () => Search(client, "pageSize=100&filterBy=awaiting-all", org));
         var id = page.Items.First(x => !x.DecemberWaste).ExternalId;
         using var detail = new HttpRequestMessage(HttpMethod.Get, $"{Base}/{id}");
@@ -518,7 +568,7 @@ public class LoadTestPrnStateTests
             () => Assert.Equal("AWAITINGACCEPTANCE", notes.GetPrn(org, id)?.PrnStatus));
         Assert.Equal(HttpStatusCode.OK, written.StatusCode);
         Assert.Equal("REJECTED", notes.GetPrn(org, id)?.PrnStatus);
-        Assert.Equal(mode is null ? Array.Empty<double>() : [first, 7, 64], clock.Delays);
+        Assert.Equal(mode is null ? Array.Empty<double>() : [first, first, 7, 64], clock.Delays);
         Assert.Equal(total, Enumerable.Range(1, 60).Sum(i => LoadTestSessionState.DelayMs(
             mode, LoadTestSessionState.PrnOperation.Search, i)));
 

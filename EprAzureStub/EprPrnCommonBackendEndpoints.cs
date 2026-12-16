@@ -118,7 +118,8 @@ public static class EprPrnCommonBackendEndpoints
                 string? search = null,
                 string? filterBy = null,
                 string? sortBy = null,
-                int? acceptableIntoYear = null
+                int? acceptableIntoYear = null,
+                int? obligationYear = null
             ) =>
             {
                 // As the backend: no organisation is unauthorised, and a year outside 2023-2050 is invalid.
@@ -134,7 +135,14 @@ public static class EprPrnCommonBackendEndpoints
                     );
                 }
 
-                if (pageSize == 100)
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear)
+                {
+                    return Results.BadRequest(
+                        $"obligationYear must be from {MinimumAcceptableIntoYear} to {MaximumAcceptableIntoYear}."
+                    );
+                }
+
+                if (pageSize == 100 || (pageSize == 500 && obligationYear.HasValue))
                 {
                     await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, page);
                 }
@@ -145,7 +153,8 @@ public static class EprPrnCommonBackendEndpoints
                     search,
                     filterBy,
                     sortBy,
-                    acceptableIntoYear
+                    acceptableIntoYear,
+                    obligationYear
                 );
 
                 // The backend answers an organisation with no notes with an empty page, not a not-found.

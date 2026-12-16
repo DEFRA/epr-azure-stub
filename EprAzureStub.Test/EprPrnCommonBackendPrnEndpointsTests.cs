@@ -14,6 +14,19 @@ public class EprPrnCommonBackendPrnEndpointsTests(WebApplicationFactory<Program>
     private const string OrganisationHeader = "X-EPR-ORGANISATION";
     private const string UserHeader = "X-EPR-USER";
 
+    [Theory]
+    [InlineData(2022)]
+    [InlineData(2051)]
+    public async Task Search_ObligationYearOutsideTheBackendRange_ReturnsBadRequest(int year)
+    {
+        using var client = factory.CreateClient();
+        var response = await client.SendAsync(
+            Get($"{Base}/search?obligationYear={year}", WasteOrganisationStubIds.LargeProducer),
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task Search_AwaitingAll_ReturnsOnlyAwaitingNotesAndCountsBeforePaging()
     {
