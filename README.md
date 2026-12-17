@@ -196,12 +196,12 @@ removes the setting. Fixture accounts, OAuth and organisation calls are unchange
 
 | PRN backend request | Added delay |
 | --- | --- |
-| Search, page size 100 or assigned-year page size 500, pages 1–60 | Ordered page samples, 4,855 ms total for lower or 12,273 ms for higher |
+| Search, page size 100, pages 1–60 | Ordered page samples, 4,855 ms total for lower or 12,273 ms for higher |
 | Detail GET | 7 ms per request |
 | Status POST | 64 ms per request, including a batch |
 | Other requests | None |
 
-The 500-note export uses the same delay per page as the 100-note search. This is an estimate until production timings are available for larger pages.
+`GET /epr-prn-common-backend/api/v1/prn/export?obligationYear=2026&fields=prnNumber,prnStatus` returns a JSON array of arrays. The first row names the selected fields in request order. Remaining rows contain only notes assigned to that year for the organisation in `X-EPR-ORGANISATION`. The stub applies the first search delay once per export. This estimates request latency only. It does not model database time for a full export.
 
 The two search sequences come from 60-page exports observed on 14 and 11
 December 2026 (7,338 and 14,840 ms at the frontend). Each delay is the

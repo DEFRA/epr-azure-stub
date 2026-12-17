@@ -270,6 +270,17 @@ public class EprPrnCommonBackendPrnEndpointsTests(WebApplicationFactory<Program>
         Assert.Equal(HttpStatusCode.BadRequest, unknownStatus.StatusCode);
     }
 
+    [Theory]
+    [InlineData("prnNumber,prnNumber")]
+    [InlineData("prnSignatory")]
+    [InlineData("")]
+    public async Task ExportRejectsInvalidFields(string fields)
+    {
+        using var client = factory.CreateClient();
+        var response = await client.SendAsync(Get($"{Base}/export?obligationYear=2026&fields={fields}", WasteOrganisationStubIds.LargeProducer), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<SearchPage> Search(string organisationId, string query)
     {
         using var client = factory.CreateClient();

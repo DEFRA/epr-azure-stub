@@ -392,6 +392,26 @@ public class LoadTestPrnStateTests
         Assert.All(paper.Items, prn => Assert.Equal("AWAITINGACCEPTANCE", prn.PrnStatus));
     }
 
+    [Fact]
+    public async Task ExportMatchesSearchValuesForTheRequestedColumns()
+    {
+        using var factory = Factory(new MutableTimeProvider(DecemberChoiceWindow));
+        using var client = factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        var org = WasteOrganisationStubIds.SeededDirectProducerOrganisation;
+        const string fields = "organisationId,obligationYear,prnNumber,isExport,prnStatus,issuedByOrg,organisationName,accreditationNumber,issueDate,decemberWaste,materialName,processToBeUsed,tonnageValue,statusUpdatedOn,lastUpdatedDate,issuerNotes";
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Base}/export?obligationYear=2026&fields={fields}");
+        request.Headers.Add(OrganisationHeader, org);
+        using var response = await client.SendAsync(request, token);
+        var rows = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement[][]>(token))!;
+        Assert.Equal(fields.Split(','), rows[0].Select(field => field.GetString()));
+        using var search = new HttpRequestMessage(HttpMethod.Get, $"{Base}/search?obligationYear=2026&pageSize=1");
+        search.Headers.Add(OrganisationHeader, org);
+        using var first = await client.SendAsync(search, token);
+        var note = (await first.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(token)).GetProperty("items")[0];
+        Assert.Equal(fields.Split(',').Select(field => note.GetProperty(field).GetRawText()), rows[1].Select(value => value.GetRawText()));
+    }
+
     [Theory]
     [InlineData("cso")]
     [InlineData("dp")]
@@ -421,9 +441,15 @@ public class LoadTestPrnStateTests
             Assert.Equal(allocation.ExportNoteCount, last.TotalItems);
             Assert.Equal(100, last.Items.Count);
             var all = await Search(client, "pageSize=10000", allocation.OrganisationId);
-            var export = await Search(client, "pageSize=500&obligationYear=2026", allocation.OrganisationId);
-            Assert.Equal(pages * 80, export.TotalItems);
-            Assert.Equal(Math.Min(500, export.TotalItems), export.Items.Count);
+            using var requestRows = new HttpRequestMessage(HttpMethod.Get, $"{Base}/export?obligationYear=2026&fields=prnNumber,obligationYear");
+            requestRows.Headers.Add(OrganisationHeader, allocation.OrganisationId.ToString());
+            using var responseRows = await client.SendAsync(requestRows, token);
+            var rows = (await responseRows.Content.ReadFromJsonAsync<string[][]>(token))!;
+            Assert.Equal(["prnNumber", "obligationYear"], rows[0]);
+            Assert.Equal(pages * 80 + 1, rows.Length);
+            Assert.All(rows.Skip(1), row => Assert.Equal("2026", row[1]));
+            Assert.Equal(all.Items.Where(note => note.PrnNumber[2..4] == "26").Select(note => note.PrnNumber),
+                rows.Skip(1).Select(row => row[0]));
             Assert.Equal(pages * 80, all.Items.Count(note => note.PrnNumber[2..4] == "26"));
             Assert.Empty((await Search(client, $"page={pages + 1}&pageSize=100", allocation.OrganisationId)).Items);
         }
@@ -550,7 +576,10 @@ public class LoadTestPrnStateTests
         await Search(client, "pageSize=20", org);
         await Search(client, "pageSize=100&page=61", org);
         Assert.Empty(clock.Delays);
-        await clock.CheckWait(mode, () => Search(client, "pageSize=500&obligationYear=2026", org));
+        using var export = new HttpRequestMessage(HttpMethod.Get, $"{Base}/export?obligationYear=2026&fields=prnNumber");
+        export.Headers.Add(OrganisationHeader, org.ToString());
+        using var exported = await clock.CheckWait(mode, () => client.SendAsync(export, token));
+        Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
         var page = await clock.CheckWait(mode, () => Search(client, "pageSize=100&filterBy=awaiting-all", org));
         var id = page.Items.First(x => !x.DecemberWaste).ExternalId;
         using var detail = new HttpRequestMessage(HttpMethod.Get, $"{Base}/{id}");

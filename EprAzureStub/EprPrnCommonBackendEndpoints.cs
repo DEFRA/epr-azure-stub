@@ -12,6 +12,28 @@ public static class EprPrnCommonBackendEndpoints
     private const int StartYear = 2024;
     private const int EndYear = 2029;
 
+    private static object?[] ExportRow(PrnResponse note, string[] columns) =>
+        columns.Select<string, object?>(field => field switch
+        {
+            "organisationId" => note.OrganisationId,
+            "obligationYear" => note.ObligationYear,
+            "prnNumber" => note.PrnNumber,
+            "isExport" => note.IsExport,
+            "prnStatus" => note.PrnStatus,
+            "issuedByOrg" => note.IssuedByOrg,
+            "organisationName" => note.OrganisationName,
+            "accreditationNumber" => note.AccreditationNumber,
+            "issueDate" => note.IssueDate,
+            "decemberWaste" => note.DecemberWaste,
+            "materialName" => note.MaterialName,
+            "processToBeUsed" => note.ProcessToBeUsed,
+            "tonnageValue" => note.TonnageValue,
+            "statusUpdatedOn" => note.StatusUpdatedOn,
+            "lastUpdatedDate" => note.LastUpdatedDate,
+            "issuerNotes" => note.IssuerNotes,
+            _ => throw new ArgumentOutOfRangeException(nameof(columns)),
+        }).ToArray();
+
     public static void MapEprPrnCommonBackendEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/epr-prn-common-backend");
@@ -107,6 +129,32 @@ public static class EprPrnCommonBackendEndpoints
         );
 
         group.MapGet(
+            "/api/v1/prn/export",
+            async (
+                [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
+                LoadTestPrnState state,
+                LoadTestSessionState session,
+                CancellationToken cancellation,
+                int obligationYear,
+                string? fields
+            ) =>
+            {
+                if (organisationId is null || organisationId == Guid.Empty)
+                    return Results.Unauthorized();
+
+                var columns = fields?.Split(',') ?? [];
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear || !PrnExport.Valid(columns))
+                    return Results.BadRequest();
+
+                // Use one search delay for this single request, independent of the row count.
+                await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, 1);
+                var query = new PrnSearchQuery(1, int.MaxValue, null, null, null, null, obligationYear);
+                var notes = state.Search(organisationId.Value, query)?.Items ?? [];
+                return Results.Ok(notes.Select(note => ExportRow(note, columns)).Prepend<object?[]>(columns));
+            }
+        );
+
+        group.MapGet(
             "/api/v1/prn/search",
             async (
                 [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
@@ -142,7 +190,7 @@ public static class EprPrnCommonBackendEndpoints
                     );
                 }
 
-                if (pageSize == 100 || (pageSize == 500 && obligationYear.HasValue))
+                if (pageSize == 100)
                 {
                     await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, page);
                 }
