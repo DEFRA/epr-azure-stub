@@ -12,28 +12,6 @@ public static class EprPrnCommonBackendEndpoints
     private const int StartYear = 2024;
     private const int EndYear = 2029;
 
-    private static object?[] ExportRow(PrnResponse note, string[] columns) =>
-        columns.Select<string, object?>(field => field switch
-        {
-            "organisationId" => note.OrganisationId,
-            "obligationYear" => note.ObligationYear,
-            "prnNumber" => note.PrnNumber,
-            "isExport" => note.IsExport,
-            "prnStatus" => note.PrnStatus,
-            "issuedByOrg" => note.IssuedByOrg,
-            "organisationName" => note.OrganisationName,
-            "accreditationNumber" => note.AccreditationNumber,
-            "issueDate" => note.IssueDate,
-            "decemberWaste" => note.DecemberWaste,
-            "materialName" => note.MaterialName,
-            "processToBeUsed" => note.ProcessToBeUsed,
-            "tonnageValue" => note.TonnageValue,
-            "statusUpdatedOn" => note.StatusUpdatedOn,
-            "lastUpdatedDate" => note.LastUpdatedDate,
-            "issuerNotes" => note.IssuerNotes,
-            _ => throw new ArgumentOutOfRangeException(nameof(columns)),
-        }).ToArray();
-
     public static void MapEprPrnCommonBackendEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/epr-prn-common-backend");
@@ -136,21 +114,22 @@ public static class EprPrnCommonBackendEndpoints
                 LoadTestSessionState session,
                 CancellationToken cancellation,
                 int obligationYear,
-                string? fields
+                string? fields,
+                string? sort
             ) =>
             {
                 if (organisationId is null || organisationId == Guid.Empty)
                     return Results.Unauthorized();
 
                 var columns = fields?.Split(',') ?? [];
-                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear || !PrnExport.Valid(columns))
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear || !PrnExport.Valid(columns, sort))
                     return Results.BadRequest();
 
                 // Use one search delay for this single request, independent of the row count.
                 await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, 1);
                 var query = new PrnSearchQuery(1, int.MaxValue, null, null, null, null, obligationYear);
                 var notes = state.Search(organisationId.Value, query)?.Items ?? [];
-                return Results.Ok(notes.Select(note => ExportRow(note, columns)).Prepend<object?[]>(columns));
+                return Results.Ok(PrnExport.Project(notes, columns, sort));
             }
         );
 

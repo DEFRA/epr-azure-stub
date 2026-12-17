@@ -272,7 +272,10 @@ public class EprPrnCommonBackendPrnEndpointsTests(WebApplicationFactory<Program>
 
     [Theory]
     [InlineData("prnNumber,prnNumber")]
-    [InlineData("prnSignatory")]
+    [InlineData("signature")]
+    [InlineData("PrnNumber")]
+    [InlineData("prnNumber&sort=IssueDate[desc]")]
+    [InlineData("prnNumber&sort=issueDate[asc],issueDate[desc]")]
     [InlineData("")]
     public async Task ExportRejectsInvalidFields(string fields)
     {

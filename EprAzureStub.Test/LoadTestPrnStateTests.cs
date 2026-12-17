@@ -393,13 +393,29 @@ public class LoadTestPrnStateTests
     }
 
     [Fact]
+    public async Task ExportHonoursRequestedSortAndFieldOrder()
+    {
+        using var factory = Factory(new MutableTimeProvider(DecemberChoiceWindow));
+        using var client = factory.CreateClient();
+        var token = TestContext.Current.CancellationToken;
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"{Base}/export?obligationYear=2026&fields=prnNumber,tonnageValue&sort=tonnageValue[asc],prnNumber[desc]");
+        request.Headers.Add(OrganisationHeader, WasteOrganisationStubIds.SeededDirectProducerOrganisation);
+        using var response = await client.SendAsync(request, token);
+        var rows = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement[][]>(token))!;
+        var notes = rows.Skip(1).Select(row => (Number: row[0].GetString(), Tonnes: row[1].GetInt32())).ToList();
+        Assert.True(notes.Count > 1);
+        Assert.Equal(notes.OrderBy(note => note.Tonnes).ThenByDescending(note => note.Number), notes);
+    }
+
+    [Fact]
     public async Task ExportMatchesSearchValuesForTheRequestedColumns()
     {
         using var factory = Factory(new MutableTimeProvider(DecemberChoiceWindow));
         using var client = factory.CreateClient();
         var token = TestContext.Current.CancellationToken;
         var org = WasteOrganisationStubIds.SeededDirectProducerOrganisation;
-        const string fields = "organisationId,obligationYear,prnNumber,isExport,prnStatus,issuedByOrg,organisationName,accreditationNumber,issueDate,decemberWaste,materialName,processToBeUsed,tonnageValue,statusUpdatedOn,lastUpdatedDate,issuerNotes";
+        const string fields = "organisationId,obligationYear,prnNumber,isExport,prnStatus,issuedByOrg,organisationName,accreditationNumber,issueDate,decemberWaste,materialName,processToBeUsed,tonnageValue,statusUpdatedOn,lastUpdatedDate,issuerNotes,externalId,prnStatusId,prnSignatory,prnSignatoryPosition,reprocessingSite,reprocessorExporterAgency,accreditationYear,createdOn";
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{Base}/export?obligationYear=2026&fields={fields}");
         request.Headers.Add(OrganisationHeader, org);
         using var response = await client.SendAsync(request, token);
