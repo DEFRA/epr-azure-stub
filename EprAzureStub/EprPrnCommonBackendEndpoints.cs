@@ -107,6 +107,33 @@ public static class EprPrnCommonBackendEndpoints
         );
 
         group.MapGet(
+            "/api/v1/prn/export",
+            async (
+                [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
+                LoadTestPrnState state,
+                LoadTestSessionState session,
+                CancellationToken cancellation,
+                int obligationYear,
+                string? fields,
+                string? sort
+            ) =>
+            {
+                if (organisationId is null || organisationId == Guid.Empty)
+                    return Results.Unauthorized();
+
+                var columns = fields?.Split(',') ?? [];
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear || !PrnExport.Valid(columns, sort))
+                    return Results.BadRequest();
+
+                // Use one search delay for this single request, independent of the row count.
+                await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, 1);
+                var query = new PrnSearchQuery(1, int.MaxValue, null, null, null, null, obligationYear);
+                var notes = state.Search(organisationId.Value, query)?.Items ?? [];
+                return Results.Ok(PrnExport.Project(notes, columns, sort));
+            }
+        );
+
+        group.MapGet(
             "/api/v1/prn/search",
             async (
                 [FromHeader(Name = OrganisationHeader)] Guid? organisationId,
@@ -118,7 +145,8 @@ public static class EprPrnCommonBackendEndpoints
                 string? search = null,
                 string? filterBy = null,
                 string? sortBy = null,
-                int? acceptableIntoYear = null
+                int? acceptableIntoYear = null,
+                int? obligationYear = null
             ) =>
             {
                 // As the backend: no organisation is unauthorised, and a year outside 2023-2050 is invalid.
@@ -134,6 +162,13 @@ public static class EprPrnCommonBackendEndpoints
                     );
                 }
 
+                if (obligationYear is < MinimumAcceptableIntoYear or > MaximumAcceptableIntoYear)
+                {
+                    return Results.BadRequest(
+                        $"obligationYear must be from {MinimumAcceptableIntoYear} to {MaximumAcceptableIntoYear}."
+                    );
+                }
+
                 if (pageSize == 100)
                 {
                     await session.DelayPrnAsync(organisationId.Value, PrnOperation.Search, cancellation, page);
@@ -145,7 +180,8 @@ public static class EprPrnCommonBackendEndpoints
                     search,
                     filterBy,
                     sortBy,
-                    acceptableIntoYear
+                    acceptableIntoYear,
+                    obligationYear
                 );
 
                 // The backend answers an organisation with no notes with an empty page, not a not-found.

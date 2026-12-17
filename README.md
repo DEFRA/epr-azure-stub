@@ -201,6 +201,8 @@ removes the setting. Fixture accounts, OAuth and organisation calls are unchange
 | Status POST | 64 ms per request, including a batch |
 | Other requests | None |
 
+`GET /epr-prn-common-backend/api/v1/prn/export?obligationYear=2026&fields=prnNumber,prnStatus&sort=issueDate[desc],prnNumber[asc]` returns a JSON array of arrays. The first row names the selected fields in request order. Field and sort names use the exact JSON property names. Sorting is optional and defaults to the order shown. A sort field can be omitted from the result. Duplicate, unknown or incorrectly cased fields and unsupported sorts return HTTP 400. Remaining rows contain only notes assigned to that year for the organisation in `X-EPR-ORGANISATION`. The stub applies the first search delay once per export. This estimates request latency only. It does not model database time for a full export.
+
 The two search sequences come from 60-page exports observed on 14 and 11
 December 2026 (7,338 and 14,840 ms at the frontend). Each delay is the
 production PRN client attempt minus the corresponding undelayed perf-test
