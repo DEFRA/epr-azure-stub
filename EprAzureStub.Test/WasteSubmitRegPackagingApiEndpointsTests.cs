@@ -133,6 +133,21 @@ public class WasteSubmitRegPackagingApiEndpointsTests
     }
 
     [Fact]
+    public async Task RunLease_AcceptsTheObligationCalculationProfile()
+    {
+        using var factory = Factory();
+        using var client = factory.CreateClient();
+
+        var lease = await client.PostAsJsonAsync(
+            "/admin/load-test-runs",
+            new LoadTestRunLeaseRequest(Guid.NewGuid(), "obligation-calculation", 60),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.Created, lease.StatusCode);
+    }
+
+    [Fact]
     public void Latency_Unset_ReplaysTheProductionTimesInOrder()
     {
         var state = new PackagingState(Options.Create(new PackagingOptions { ChangedSubmittersPercent = 0, NewSubmittersPerCall = 0 }));

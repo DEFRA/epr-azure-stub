@@ -17,6 +17,7 @@ public static class LoadTestControlEndpoints
         "prn-obligations",
         "prn-obligations-lighthouse",
         "prn-obligations-browser-load",
+        "obligation-calculation",
     ];
 
     public static void MapLoadTestControlEndpoints(this IEndpointRouteBuilder app)
