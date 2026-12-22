@@ -232,6 +232,29 @@ public class WasteSubmitRegPackagingApiEndpointsTests
         Assert.Equal(1, (await Read(client, "/admin/packaging/2025")).GetProperty("comparisonResults").GetInt32());
     }
 
+    [Theory]
+    [InlineData(2026, 1, 1, 6)] // joined 1 January: the whole year, ceil(5.7) = 6
+    [InlineData(2026, 12, 31, 1)] // joined 31 December: one day, ceil(6 x 1 / 365) = 1
+    [InlineData(2028, 7, 1, 4)] // leap year: 10 t at 0.61 = ceil(6.1) = 7; 184 of 366 days, ceil(7 x 184 / 366) = 4
+    public void Calculator_ProRatesJoinersOverTheDaysInTheYear(int year, int month, int day, long expected)
+    {
+        var submission = new PackagingSubmission(
+            Guid.NewGuid(),
+            PackagingGenerator.DirectRegistrant,
+            [
+                new PackagingProducer(
+                    Guid.NewGuid(),
+                    [new PackagingEvent(3, "Joined", new DateOnly(year, month, day))],
+                    [new PackagingMaterial("PL", 10_000)]
+                ),
+            ]
+        );
+
+        var row = LegacyObligationCalculator.Calculate(submission, year, DateTime.UnixEpoch).Single();
+
+        Assert.Equal(expected, row.MaterialObligationValue);
+    }
+
     [Fact]
     public void Calculator_SplitsGlassAndShortensTheYearForJoinerCodesTwoAndThree()
     {
