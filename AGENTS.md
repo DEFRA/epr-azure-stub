@@ -44,6 +44,25 @@ Endpoints to replicate are:
 - /admin/health
   - A simple GET endpoint that returns 200
 
+- GET /api/v1/prn/organisation/{organisationId}/obligation-calculations/{year} and POST /api/v1/prn/obligationcalculations/cdp
+  - Used by Waste Obligations' comparison with Azure after each obligation calculation; the contract is Waste
+    Obligations' `PrnCommonBackendService` (`ObligationCalculationResponse`)
+  - The GET works Azure's figures out from the simulated packaging data with `LegacyObligationCalculator`, a copy of
+    Waste Obligations' `ObligationCalculator` and its targets; change both together
+  - The POST is accepted and counted only
+
+### [waste-submit-reg-packaging-api](https://github.com/DEFRA/waste-submit-reg-packaging-api)
+
+Endpoints to replicate are:
+
+- GET /packaging/{packagingYear}/producer-material-totals-by-submitter
+  - The contract is Waste Obligations' `WastePackagingService` (`PackagingResponse`): one full-year response grouped
+    by submitter and producer, Basic auth
+  - Data comes from `PackagingGenerator`, a port of waste-submit-stubs' `ApprovedSubmissionsGenerator` with its
+    `Prd2025` sizes; keep the sizes in step with theirs
+  - Timing replays the production times in `PackagingState.ProductionLatencyMs`; take new figures from the
+    packaging API's RequestDuration in production Grafana, never invent them
+
 ### [epr-backend-account-microservice](https://github.com/DEFRA/epr-backend-account-microservice)
 
 Endpoints to replicate are:

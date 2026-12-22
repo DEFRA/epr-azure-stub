@@ -1,0 +1,60 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace EprAzureStub;
+
+/// <summary>
+/// The simulated waste-submit-reg-packaging-api full-year route, bound from the <c>Packaging</c> section
+/// (<c>Packaging__LatencyMs</c> and so on).
+/// </summary>
+public sealed record PackagingOptions
+{
+    public const string SectionName = "Packaging";
+
+    // A fixed delay for every call. Unset, each call waits the next of the production times in
+    // PackagingState.ProductionLatencyMs, in order.
+    [Range(0, 600_000)]
+    public int? LatencyMs { get; init; }
+
+    // The share of submitters whose material figures change on each call after the first for a year.
+    [Range(0, 100)]
+    public int ChangedSubmittersPercent { get; init; } = 10;
+
+    // Direct registrants added on each call after the first for a year.
+    [Range(0, 1_000)]
+    public int NewSubmittersPerCall { get; init; } = 2;
+
+    public PackagingSizes Sizes { get; init; } = PackagingSizes.Prd2025;
+}
+
+/// <summary>
+/// The size of a generated year. The defaults are the production counts the Submit team measured in PRD
+/// Synapse on 19 November 2026 (<c>Prd2025</c> in waste-submit-stubs).
+/// </summary>
+public sealed record PackagingSizes
+{
+    public static readonly PackagingSizes Prd2025 = new();
+
+    [Range(0, 100_000)]
+    public int DirectRegistrants { get; init; } = 411;
+
+    [Range(0.0, 1.0)]
+    public double DirectRegistrantSubsidiaryShare { get; init; } = 0.11;
+
+    [Range(0, 1_000)]
+    public int ComplianceSchemes { get; init; } = 17;
+
+    [Range(1, 100_000)]
+    public int LargestSchemeProducers { get; init; } = 2_338;
+
+    [Range(1, 100_000)]
+    public int ProducersPerSchemeAverage { get; init; } = 513;
+
+    [Range(1, 7)]
+    public int MaterialsPerProducerMin { get; init; } = 1;
+
+    [Range(1, 7)]
+    public int MaterialsPerProducerMax { get; init; } = 6;
+
+    [Range(0.0, 1.0)]
+    public double LeaverCodeShare { get; init; } = 0.037;
+}

@@ -13,5 +13,6 @@ public static class Endpoints
         app.MapEprBackendAccountMicroserviceEndpoints();
         app.MapWasteOrganisationsEndpoints();
         app.MapGovNotifyEndpoints();
+        app.MapWasteSubmitRegPackagingApiEndpoints();
     }
 }

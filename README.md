@@ -124,6 +124,39 @@ upper-case names only (not lower case or numbers), an empty batch is a 400, and 
 ID that isn't a GUID is a 404. As in the backend, `awaiting-paperfiber` matches
 `Paper/board` and `Fibre`.
 
+## Packaging data for the obligation calculation
+
+Waste Obligations' obligation calculation reads a whole packaging year in one call to the packaging API, then
+compares each submitter's result with Azure. For its performance test the stub serves both, so the run measures
+Waste Obligations only.
+
+`GET /waste-submit-reg-packaging-api/packaging/{packagingYear}/producer-material-totals-by-submitter` (Basic auth
+required, any credentials) returns the packaging API's grouped response: `items[]` by submitter, each with
+`producers[]`, their joiner and leaver `events[]` and `materials[]` in kilograms.
+
+- **Content:** generated from the production counts the Submit team measured on 19 November 2026 (`Prd2025` in
+  waste-submit-stubs): 411 direct registrants (11% with a subsidiary), 17 compliance schemes (largest 2,338
+  producers, average 513), 1 to 6 materials a producer and 3.7% with a joiner or leaver code. That is 428
+  submitters and about 9,200 producers. The same year always gives the same data.
+- **Time:** each call waits before it answers. Unset, it replays the packaging API's own time on the seven
+  production runs from 16 to 22 December 2026, in order, one per call: 13,485, 13,852, 12,419, 12,715, 15,973,
+  16,277 and 15,724 ms, then the first again. `Packaging__LatencyMs` sets a fixed delay for every call instead.
+- **Day-to-day change:** each call after the first for a year adds 10 tonnes to one material of
+  `Packaging__ChangedSubmittersPercent` (default 10) of the submitters, and adds
+  `Packaging__NewSubmittersPerCall` (default 2) direct registrants. Which submitters change depends on the year and
+  the call number only.
+
+`GET /epr-prn-common-backend/api/v1/prn/organisation/{id}/obligation-calculations/{year}` returns Azure's figures
+for a submitter, worked out from the packaging data last returned for the year before, with a copy of Waste
+Obligations' calculation and targets (`LegacyObligationCalculator`: change it with theirs). So the comparison comes
+out Matching, as it does in production. An unknown submitter gets no rows; a year without targets gets 400.
+`POST /epr-prn-common-backend/api/v1/prn/obligationcalculations/cdp` accepts each compared calculation and counts it.
+
+For a run's records, `GET /admin/packaging/{packagingYear}` returns the data's size (submitters by type,
+producers, materials, bytes), the settings, the calls so far and the last call's delay, and the comparison reads
+and results. `POST /admin/packaging/reset` starts again: the next call waits the first production time and each
+year returns its first data. The state is in memory: deploy one stub replica.
+
 ## Docker Compose
 
 A Docker Compose setup is available in [compose.yml](compose.yml).
