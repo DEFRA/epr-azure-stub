@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace EprAzureStub.Test;
@@ -170,25 +171,130 @@ public class WasteSubmitRegPackagingApiEndpointsTests
     [Fact]
     public async Task Comparison_ReturnsAzureFiguresForTheSubmitterAsLastSent()
     {
-        using var factory = Factory();
+        using var factory = Factory(changedPercent: 100);
         using var client = Client(factory);
-        var packaging = await Read(client, Route);
-        var submitter = packaging.GetProperty("items")[0];
-        var id = submitter.GetProperty("submitterOrganisationId").GetGuid();
+        var first = await Read(client, Route);
+        var second = await Read(client, Route);
+        var sent = second.GetProperty("items")[0];
+        var id = sent.GetProperty("submitterOrganisationId").GetGuid();
+        var submission = sent.Deserialize<PackagingSubmission>(JsonSerializerOptions.Web)!;
+        var firstSubmission = first.GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("submitterOrganisationId").GetGuid() == id)
+            .Deserialize<PackagingSubmission>(JsonSerializerOptions.Web)!;
 
         var rows = await Read(client, $"/epr-prn-common-backend/api/v1/prn/organisation/{id}/obligation-calculations/2026");
 
-        var expectedRows = submitter
-            .GetProperty("producers")
-            .EnumerateArray()
-            .Sum(p => p.GetProperty("materials").EnumerateArray().Sum(m => m.GetProperty("materialCode").GetString() == "GL" ? 2 : 1));
-        Assert.Equal(expectedRows, rows.GetArrayLength());
-        Assert.All(rows.EnumerateArray(), row =>
+        static string Key(Guid organisationId, string material, long tonnage, long value) =>
+            $"{organisationId}/{material}/{tonnage}/{value}";
+        var expected = LegacyObligationCalculator.Calculate(submission, 2026, DateTime.UnixEpoch)
+            .Select(x => Key(x.OrganisationId, x.MaterialCode, x.Tonnage, x.MaterialObligationValue))
+            .Order();
+        var actual = rows.EnumerateArray()
+            .Select(x =>
+            {
+                Assert.Equal(id, x.GetProperty("submitterId").GetGuid());
+                Assert.Equal(2026, x.GetProperty("year").GetInt32());
+                return Key(
+                    x.GetProperty("organisationId").GetGuid(),
+                    x.GetProperty("materialCode").GetString()!,
+                    x.GetProperty("tonnage").GetInt64(),
+                    x.GetProperty("materialObligationValue").GetInt64()
+                );
+            })
+            .Order();
+        Assert.Equal(expected, actual);
+        // Every submitter changed on the second call, so the first call's figures would not match.
+        Assert.NotEqual(
+            LegacyObligationCalculator.Calculate(firstSubmission, 2026, DateTime.UnixEpoch).Select(x => x.Tonnage).Order(),
+            LegacyObligationCalculator.Calculate(submission, 2026, DateTime.UnixEpoch).Select(x => x.Tonnage).Order()
+        );
+    }
+
+    [Fact]
+    public void State_CallCancelledDuringTheDelay_LeavesTheYearsDataAsItWas()
+    {
+        var state = new PackagingState(Options.Create(new PackagingOptions { LatencyMs = 0, ChangedSubmittersPercent = 100 }));
+        var first = state.NextCall(2025);
+        state.Complete(first);
+
+        var cancelled = state.NextCall(2025);
+
+        Assert.Equal(1, state.Summary(2025).YearCalls);
+        var submitter = first.Data[0];
+        Assert.Same(submitter, state.Submitter(2025, submitter.SubmitterOrganisationId));
+        Assert.NotEqual(submitter, cancelled.Data.Single(x => x.SubmitterOrganisationId == submitter.SubmitterOrganisationId));
+
+        // A retry gets the same next data and moves the year on once it is sent.
+        var retried = state.NextCall(2025);
+        Assert.Equal(2, retried.YearCall);
+        state.Complete(retried);
+        state.Complete(cancelled);
+        Assert.Equal(2, state.Summary(2025).YearCalls);
+        Assert.Equal(3, state.Summary(2025).Calls);
+    }
+
+    [Theory]
+    [InlineData("/waste-submit-reg-packaging-api/packaging/2040/producer-material-totals-by-submitter")]
+    [InlineData("/waste-submit-reg-packaging-api/packaging/9999/producer-material-totals-by-submitter")]
+    [InlineData("/admin/packaging/2023")]
+    public async Task Packaging_YearWithoutTargets_ReturnsBadRequest(string path)
+    {
+        using var factory = Factory();
+        using var client = Client(factory);
+
+        var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public void Options_SizesOutOfRangeOrMinimumAboveMaximum_AreInvalid()
+    {
+        static List<string> Errors(PackagingSizes sizes)
         {
-            Assert.Equal(id, row.GetProperty("submitterId").GetGuid());
-            Assert.Equal(2026, row.GetProperty("year").GetInt32());
-            Assert.True(row.GetProperty("materialObligationValue").GetInt64() >= 0);
+            var options = new PackagingOptions { Sizes = sizes };
+            var results = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+            System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+                options,
+                new System.ComponentModel.DataAnnotations.ValidationContext(options),
+                results,
+                validateAllProperties: true
+            );
+            return results.SelectMany(x => x.MemberNames).ToList();
+        }
+
+        Assert.Empty(Errors(new PackagingSizes()));
+        Assert.Equal(["Sizes.DirectRegistrants"], Errors(new PackagingSizes { DirectRegistrants = -1 }));
+        Assert.Equal(
+            ["Sizes.MaterialsPerProducerMin"],
+            Errors(new PackagingSizes { MaterialsPerProducerMin = 5, MaterialsPerProducerMax = 4 })
+        );
+    }
+
+    [Fact]
+    public void Options_BindingSizes_LeavesTheProductionDefaultsAlone()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("Packaging:Sizes:DirectRegistrants", "5")
+        );
+
+        var bound = factory.Services.GetRequiredService<IOptions<PackagingOptions>>().Value;
+
+        Assert.Equal(5, bound.Sizes.DirectRegistrants);
+        Assert.Equal(411, PackagingSizes.Prd2025.DirectRegistrants);
+        Assert.Equal(411, new PackagingOptions().Sizes.DirectRegistrants);
+    }
+
+    [Fact]
+    public void Options_MinimumAboveMaximum_StopsTheStubStarting()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Packaging:Sizes:MaterialsPerProducerMin", "5");
+            builder.UseSetting("Packaging:Sizes:MaterialsPerProducerMax", "4");
         });
+
+        Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
     }
 
     [Fact]
@@ -236,21 +342,28 @@ public class WasteSubmitRegPackagingApiEndpointsTests
     [InlineData(2026, 1, 1, 6)] // joined 1 January: the whole year, ceil(5.7) = 6
     [InlineData(2026, 12, 31, 1)] // joined 31 December: one day, ceil(6 x 1 / 365) = 1
     [InlineData(2028, 7, 1, 4)] // leap year: 10 t at 0.61 = ceil(6.1) = 7; 184 of 366 days, ceil(7 x 184 / 366) = 4
-    public void Calculator_ProRatesJoinersOverTheDaysInTheYear(int year, int month, int day, long expected)
+    [InlineData(2026, 7, 1, 6, 1)] // other joiner codes keep the whole year
+    [InlineData(2026, 7, 1, 6, 18)]
+    [InlineData(2026, 7, 1, 6, 19)]
+    [InlineData(2025, 7, 1, 6)] // code 3 dated before the obligation year: the whole year
+    [InlineData(2027, 7, 1, 6)] // and after it
+    public void Calculator_ProRatesJoinersOverTheDaysInTheYear(int year, int month, int day, long expected, int code = 3)
     {
+        // The obligation year is 2026 unless the joiner is in a leap year's own test.
+        var obligationYear = year == 2028 ? 2028 : 2026;
         var submission = new PackagingSubmission(
             Guid.NewGuid(),
             PackagingGenerator.DirectRegistrant,
             [
                 new PackagingProducer(
                     Guid.NewGuid(),
-                    [new PackagingEvent(3, "Joined", new DateOnly(year, month, day))],
+                    [new PackagingEvent(code, "Joined", new DateOnly(year, month, day))],
                     [new PackagingMaterial("PL", 10_000)]
                 ),
             ]
         );
 
-        var row = LegacyObligationCalculator.Calculate(submission, year, DateTime.UnixEpoch).Single();
+        var row = LegacyObligationCalculator.Calculate(submission, obligationYear, DateTime.UnixEpoch).Single();
 
         Assert.Equal(expected, row.MaterialObligationValue);
     }

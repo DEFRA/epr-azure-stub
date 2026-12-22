@@ -3,7 +3,14 @@ using Microsoft.Extensions.Options;
 
 namespace EprAzureStub;
 
-public sealed record PackagingCall(int Call, int YearCall, int DelayMs, byte[] Body);
+public sealed record PackagingCall(
+    int Call,
+    int YearCall,
+    int DelayMs,
+    byte[] Body,
+    int PackagingYear,
+    IReadOnlyList<PackagingSubmission> Data
+);
 
 public sealed record PackagingSummary(
     int PackagingYear,
@@ -48,7 +55,11 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
 
     public PackagingOptions Settings => options.Value;
 
-    /// <summary>Records a call for the year and returns the delay to wait and the body to send.</summary>
+    /// <summary>
+    /// Starts a call for the year: the delay to wait and the body to send. The year's data moves on only when
+    /// <see cref="Complete"/> is called once the body is sent, so a call cancelled during the delay changes nothing
+    /// the Azure comparison reads.
+    /// </summary>
     public PackagingCall NextCall(int packagingYear)
     {
         lock (_sync)
@@ -70,9 +81,19 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
                     settings.NewSubmittersPerCall
                 );
             var body = JsonSerializer.SerializeToUtf8Bytes(new PackagingResponse(data), JsonOptions);
-            _years[packagingYear] = new YearState(yearCall, data, body.Length);
 
-            return new PackagingCall(call, yearCall, delay, body);
+            return new PackagingCall(call, yearCall, delay, body, packagingYear, data);
+        }
+    }
+
+    /// <summary>Records the call's data as the year's latest, unless another call for the year completed first.</summary>
+    public void Complete(PackagingCall call)
+    {
+        lock (_sync)
+        {
+            var completed = _years.GetValueOrDefault(call.PackagingYear)?.Calls ?? 0;
+            if (completed == call.YearCall - 1)
+                _years[call.PackagingYear] = new YearState(call.YearCall, call.Data, call.Body.Length);
         }
     }
 

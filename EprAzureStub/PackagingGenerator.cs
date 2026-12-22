@@ -32,7 +32,7 @@ public static class PackagingGenerator
     private static readonly string[] Materials = ["AL", "FC", "GL", "PC", "PL", "ST", "WD"];
 
     // The packaging API's joiner and leaver codes; the calculation keeps only joiners 2 and 3.
-    private static readonly int[] JoinerCodes = [1, 2, 3, 7, 9, 15, 17, 19, 20];
+    private static readonly int[] JoinerCodes = [1, 2, 3, 7, 9, 15, 17, 18, 19, 20];
     private static readonly int[] LeaverCodes = [4, 5, 6, 8, 10, 11, 12, 13, 14, 16, 21];
 
     // Added to one material of each changed submitter on a later call: enough to change its figures.

@@ -6,7 +6,7 @@ namespace EprAzureStub;
 /// The simulated waste-submit-reg-packaging-api full-year route, bound from the <c>Packaging</c> section
 /// (<c>Packaging__LatencyMs</c> and so on).
 /// </summary>
-public sealed record PackagingOptions
+public sealed record PackagingOptions : IValidatableObject
 {
     public const string SectionName = "Packaging";
 
@@ -23,7 +23,26 @@ public sealed record PackagingOptions
     [Range(0, 1_000)]
     public int NewSubmittersPerCall { get; init; } = 2;
 
-    public PackagingSizes Sizes { get; init; } = PackagingSizes.Prd2025;
+    // A new instance, so binding Packaging__Sizes__* never changes the shared production defaults.
+    public PackagingSizes Sizes { get; init; } = new();
+
+    // ValidateDataAnnotations checks only this object's own properties, so the sizes are checked here.
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var results = new List<ValidationResult>();
+        Validator.TryValidateObject(Sizes, new ValidationContext(Sizes), results, validateAllProperties: true);
+        foreach (var result in results)
+            yield return new ValidationResult(
+                $"{nameof(Sizes)}: {result.ErrorMessage}",
+                result.MemberNames.Select(name => $"{nameof(Sizes)}.{name}")
+            );
+
+        if (Sizes.MaterialsPerProducerMin > Sizes.MaterialsPerProducerMax)
+            yield return new ValidationResult(
+                $"{nameof(Sizes)}.{nameof(PackagingSizes.MaterialsPerProducerMin)} must not be more than {nameof(PackagingSizes.MaterialsPerProducerMax)}.",
+                [$"{nameof(Sizes)}.{nameof(PackagingSizes.MaterialsPerProducerMin)}"]
+            );
+    }
 }
 
 /// <summary>

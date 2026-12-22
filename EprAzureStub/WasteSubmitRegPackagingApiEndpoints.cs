@@ -26,6 +26,9 @@ public static class WasteSubmitRegPackagingApiEndpoints
                 if (authorization is null || !authorization.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
                     return Results.Unauthorized();
 
+                if (!LegacyObligationCalculator.HasTargets(packagingYear + 1))
+                    return Results.BadRequest();
+
                 var call = state.NextCall(packagingYear);
                 loggerFactory
                     .CreateLogger(nameof(WasteSubmitRegPackagingApiEndpoints))
@@ -39,13 +42,16 @@ public static class WasteSubmitRegPackagingApiEndpoints
                     );
 
                 await Task.Delay(TimeSpan.FromMilliseconds(call.DelayMs), timeProvider, context.RequestAborted);
+                state.Complete(call);
 
                 return Results.Bytes(call.Body, "application/json");
             }
         );
 
         app.MapGet("/admin/packaging/{packagingYear:int}", (int packagingYear, PackagingState state) =>
-            Results.Ok(state.Summary(packagingYear))
+            LegacyObligationCalculator.HasTargets(packagingYear + 1)
+                ? Results.Ok(state.Summary(packagingYear))
+                : Results.BadRequest()
         );
 
         app.MapPost("/admin/packaging/reset", (PackagingState state) =>
