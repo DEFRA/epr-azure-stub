@@ -13,6 +13,9 @@ builder.Services.AddOptions<LoadTestOptions>().BindConfiguration("LoadTest")
 builder.Services.AddSingleton<LoadTestSessionState>();
 builder.Services.AddSingleton<LoadTestPrnState>();
 builder.Services.AddSingleton<NotifyCaptureStore>();
+builder.Services.AddOptions<PackagingOptions>().BindConfiguration(PackagingOptions.SectionName)
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddSingleton<PackagingState>();
 builder.Services.AddOptions<NotifyCaptureOptions>().BindConfiguration("NotifyCapture")
     .ValidateDataAnnotations().ValidateOnStart();
 

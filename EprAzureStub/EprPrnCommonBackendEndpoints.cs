@@ -18,6 +18,35 @@ public static class EprPrnCommonBackendEndpoints
 
         group.MapGet("/admin/health", () => Results.Ok());
 
+        // Azure's figures for Waste Obligations' comparison, worked out from the simulated packaging data.
+        group.MapGet(
+            "/api/v1/prn/organisation/{organisationId:guid}/obligation-calculations/{year:int}",
+            (Guid organisationId, int year, PackagingState state, TimeProvider timeProvider) =>
+            {
+                if (!LegacyObligationCalculator.HasTargets(year))
+                    return Results.BadRequest($"Invalid year provided: {year}.");
+
+                var submission = state.Submitter(year - 1, organisationId);
+
+                return Results.Ok(
+                    submission is null
+                        ? []
+                        : LegacyObligationCalculator.Calculate(submission, year, timeProvider.GetUtcNow().UtcDateTime)
+                );
+            }
+        );
+
+        // Waste Obligations sends each calculation here after comparing it; the stub only counts them.
+        group.MapPost(
+            "/api/v1/prn/obligationcalculations/cdp",
+            (PackagingState state) =>
+            {
+                state.RecordComparisonResult();
+
+                return Results.Ok();
+            }
+        );
+
         group.MapGet(
             "/api/v1/prn/obligationcalculation/{year:int}",
             (
