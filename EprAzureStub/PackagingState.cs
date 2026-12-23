@@ -27,6 +27,7 @@ public sealed record PackagingSummary(
     int Bytes,
     int Seed,
     PackagingOptions Settings,
+    PackagingSizes Sizes,
     int ComparisonReads,
     int ComparisonResults
 );
@@ -52,6 +53,7 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
     private int? _lastDelayMs;
     private int _comparisonReads;
     private int _comparisonResults;
+    private PackagingSizes? _sizes;
 
     public PackagingOptions Settings => options.Value;
 
@@ -139,17 +141,22 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
                 year?.Bytes ?? 0,
                 packagingYear,
                 options.Value,
+                _sizes ?? options.Value.Sizes,
                 _comparisonReads,
                 _comparisonResults
             );
         }
     }
 
-    /// <summary>Starts again: the next call waits the first production time and returns each year's first data.</summary>
-    public void Reset()
+    /// <summary>
+    /// Starts again: the next call waits the first production time and returns each year's first data, generated
+    /// with <paramref name="sizes"/> (null: the configured sizes) until the next reset.
+    /// </summary>
+    public void Reset(PackagingSizes? sizes = null)
     {
         lock (_sync)
         {
+            _sizes = sizes;
             _years.Clear();
             _firstCalls.Clear();
             _calls = 0;
@@ -172,7 +179,7 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
     {
         if (!_firstCalls.TryGetValue(packagingYear, out var data))
         {
-            data = PackagingGenerator.Generate(packagingYear, options.Value.Sizes);
+            data = PackagingGenerator.Generate(packagingYear, _sizes ?? options.Value.Sizes);
             _firstCalls[packagingYear] = data;
         }
 

@@ -157,9 +157,12 @@ out Matching, as it does in production. An unknown submitter gets no rows; a yea
 `POST /epr-prn-common-backend/api/v1/prn/obligationcalculations/cdp` accepts each compared calculation and counts it.
 
 For a run's records, `GET /admin/packaging/{packagingYear}` returns the data's size (submitters by type,
-producers, materials, bytes), the settings, the calls so far and the last call's delay, and the comparison reads
-and results (these two count every year). `POST /admin/packaging/reset` starts again: the next call waits the first production time and each
-year returns its first data. The state is in memory: deploy one stub replica.
+producers, materials, bytes), the settings and the sizes in use, the calls so far and the last call's delay, and the
+comparison reads and results (these two count every year). `POST /admin/packaging/reset` starts again: the next call
+waits the first production time and each year returns its first data. An optional JSON body sets sizes for the runs
+after it, for a headroom run on a larger year, for example `{"directRegistrants": 483}` (500 submitters with the 17
+compliance schemes). Sizes left out keep the configured ones, a size out of range gets 400 and changes nothing, and a
+reset without a body goes back to the configured sizes. The state is in memory: deploy one stub replica.
 
 ## Docker Compose
 

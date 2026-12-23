@@ -54,10 +54,27 @@ public static class WasteSubmitRegPackagingApiEndpoints
                 : Results.BadRequest()
         );
 
-        app.MapPost("/admin/packaging/reset", (PackagingState state) =>
+        // An optional body sets sizes for the runs after the reset, such as {"directRegistrants": 483}; without
+        // one, the configured sizes are used again.
+        app.MapPost("/admin/packaging/reset", (PackagingSizesChange? sizes, PackagingState state) =>
         {
-            state.Reset();
+            if (sizes is null)
+            {
+                state.Reset();
+                return Results.NoContent();
+            }
 
+            var next = sizes.ApplyTo(state.Settings.Sizes);
+            var errors = next.Validate().ToList();
+            if (errors.Count > 0)
+                return Results.ValidationProblem(
+                    errors
+                        .SelectMany(e => e.MemberNames.Select(name => (name, message: e.ErrorMessage ?? "Invalid")))
+                        .GroupBy(x => x.name)
+                        .ToDictionary(g => g.Key, g => g.Select(x => x.message).ToArray())
+                );
+
+            state.Reset(next);
             return Results.NoContent();
         });
     }

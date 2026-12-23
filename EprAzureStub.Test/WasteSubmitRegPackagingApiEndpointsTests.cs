@@ -133,6 +133,73 @@ public class WasteSubmitRegPackagingApiEndpointsTests
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("lastDelayMs").ValueKind);
     }
 
+    private static Task<HttpResponseMessage> Reset(HttpClient client, object sizes) =>
+        client.PostAsJsonAsync("/admin/packaging/reset", sizes, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task Admin_ResetWithSizes_GeneratesThoseSizesUntilTheNextResetWithout()
+    {
+        using var factory = Factory();
+        using var client = Client(factory);
+
+        var reset = await Reset(client, new { directRegistrants = 483 });
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+
+        var summary = await Read(client, "/admin/packaging/2025");
+        Assert.Equal(500, summary.GetProperty("submitters").GetInt32());
+        Assert.Equal(483, summary.GetProperty("directRegistrants").GetInt32());
+        Assert.Equal(17, summary.GetProperty("complianceSchemes").GetInt32());
+        Assert.Equal(483, summary.GetProperty("sizes").GetProperty("directRegistrants").GetInt32());
+        Assert.Equal(500, (await Read(client, Route)).GetProperty("items").GetArrayLength());
+
+        // a later run's comparison reads the same sizes as its packaging call
+        await Read(client, Route);
+        Assert.Equal(502, (await Read(client, "/admin/packaging/2025")).GetProperty("submitters").GetInt32());
+
+        reset = await client.PostAsync("/admin/packaging/reset", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        summary = await Read(client, "/admin/packaging/2025");
+        Assert.Equal(428, summary.GetProperty("submitters").GetInt32());
+        Assert.Equal(411, summary.GetProperty("sizes").GetProperty("directRegistrants").GetInt32());
+    }
+
+    [Fact]
+    public async Task Admin_ResetWithSomeSizes_KeepsTheConfiguredOthers()
+    {
+        using var factory = Factory().WithWebHostBuilder(builder =>
+            builder.UseSetting("Packaging:Sizes:ComplianceSchemes", "3")
+        );
+        using var client = Client(factory);
+
+        await Reset(client, new { directRegistrants = 10 });
+        var summary = await Read(client, "/admin/packaging/2025");
+
+        Assert.Equal(10, summary.GetProperty("directRegistrants").GetInt32());
+        Assert.Equal(3, summary.GetProperty("complianceSchemes").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("""{"directRegistrants":-1}""", "DirectRegistrants")]
+    [InlineData("""{"materialsPerProducerMin":5,"materialsPerProducerMax":4}""", "MaterialsPerProducerMin")]
+    public async Task Admin_ResetWithInvalidSizes_ReturnsBadRequestAndChangesNothing(string body, string field)
+    {
+        using var factory = Factory();
+        using var client = Client(factory);
+        await Read(client, Route);
+
+        var reset = await client.PostAsync(
+            "/admin/packaging/reset",
+            new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
+        Assert.Contains(field, await reset.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var summary = await Read(client, "/admin/packaging/2025");
+        Assert.Equal(1, summary.GetProperty("calls").GetInt32());
+        Assert.Equal(428, summary.GetProperty("submitters").GetInt32());
+    }
+
     [Fact]
     public async Task RunLease_AcceptsTheObligationCalculationProfile()
     {

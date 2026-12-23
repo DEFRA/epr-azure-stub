@@ -27,22 +27,11 @@ public sealed record PackagingOptions : IValidatableObject
     public PackagingSizes Sizes { get; init; } = new();
 
     // ValidateDataAnnotations checks only this object's own properties, so the sizes are checked here.
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-    {
-        var results = new List<ValidationResult>();
-        Validator.TryValidateObject(Sizes, new ValidationContext(Sizes), results, validateAllProperties: true);
-        foreach (var result in results)
-            yield return new ValidationResult(
-                $"{nameof(Sizes)}: {result.ErrorMessage}",
-                result.MemberNames.Select(name => $"{nameof(Sizes)}.{name}")
-            );
-
-        if (Sizes.MaterialsPerProducerMin > Sizes.MaterialsPerProducerMax)
-            yield return new ValidationResult(
-                $"{nameof(Sizes)}.{nameof(PackagingSizes.MaterialsPerProducerMin)} must not be more than {nameof(PackagingSizes.MaterialsPerProducerMax)}.",
-                [$"{nameof(Sizes)}.{nameof(PackagingSizes.MaterialsPerProducerMin)}"]
-            );
-    }
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        Sizes.Validate().Select(result => new ValidationResult(
+            $"{nameof(Sizes)}: {result.ErrorMessage}",
+            result.MemberNames.Select(name => $"{nameof(Sizes)}.{name}")
+        ));
 }
 
 /// <summary>
@@ -76,4 +65,48 @@ public sealed record PackagingSizes
 
     [Range(0.0, 1.0)]
     public double LeaverCodeShare { get; init; } = 0.037;
+
+    /// <summary>Each size out of range, and a minimum above the maximum materials a producer.</summary>
+    public IEnumerable<ValidationResult> Validate()
+    {
+        var results = new List<ValidationResult>();
+        Validator.TryValidateObject(this, new ValidationContext(this), results, validateAllProperties: true);
+        if (MaterialsPerProducerMin > MaterialsPerProducerMax)
+            results.Add(
+                new ValidationResult(
+                    $"{nameof(MaterialsPerProducerMin)} must not be more than {nameof(MaterialsPerProducerMax)}.",
+                    [nameof(MaterialsPerProducerMin)]
+                )
+            );
+        return results;
+    }
+}
+
+/// <summary>
+/// Sizes a reset sets for the runs after it (<c>POST /admin/packaging/reset</c>); each one left out keeps the
+/// configured size.
+/// </summary>
+public sealed record PackagingSizesChange(
+    int? DirectRegistrants = null,
+    double? DirectRegistrantSubsidiaryShare = null,
+    int? ComplianceSchemes = null,
+    int? LargestSchemeProducers = null,
+    int? ProducersPerSchemeAverage = null,
+    int? MaterialsPerProducerMin = null,
+    int? MaterialsPerProducerMax = null,
+    double? LeaverCodeShare = null
+)
+{
+    public PackagingSizes ApplyTo(PackagingSizes sizes) =>
+        sizes with
+        {
+            DirectRegistrants = DirectRegistrants ?? sizes.DirectRegistrants,
+            DirectRegistrantSubsidiaryShare = DirectRegistrantSubsidiaryShare ?? sizes.DirectRegistrantSubsidiaryShare,
+            ComplianceSchemes = ComplianceSchemes ?? sizes.ComplianceSchemes,
+            LargestSchemeProducers = LargestSchemeProducers ?? sizes.LargestSchemeProducers,
+            ProducersPerSchemeAverage = ProducersPerSchemeAverage ?? sizes.ProducersPerSchemeAverage,
+            MaterialsPerProducerMin = MaterialsPerProducerMin ?? sizes.MaterialsPerProducerMin,
+            MaterialsPerProducerMax = MaterialsPerProducerMax ?? sizes.MaterialsPerProducerMax,
+            LeaverCodeShare = LeaverCodeShare ?? sizes.LeaverCodeShare,
+        };
 }
