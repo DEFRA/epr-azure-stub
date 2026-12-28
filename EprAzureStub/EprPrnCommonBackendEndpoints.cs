@@ -18,13 +18,17 @@ public static class EprPrnCommonBackendEndpoints
 
         group.MapGet("/admin/health", () => Results.Ok());
 
-        // Azure's figures for Waste Obligations' comparison, worked out from the simulated packaging data.
+        // Azure's figures for Waste Obligations' comparison, worked out from the simulated packaging data, after
+        // the next recorded PRN Common Backend time.
         group.MapGet(
             "/api/v1/prn/organisation/{organisationId:guid}/obligation-calculations/{year:int}",
-            (Guid organisationId, int year, PackagingState state, TimeProvider timeProvider) =>
+            async (Guid organisationId, int year, PackagingState state, TimeProvider timeProvider, HttpContext context) =>
             {
                 if (!LegacyObligationCalculator.HasTargets(year))
                     return Results.BadRequest($"Invalid year provided: {year}.");
+
+                var delay = state.NextComparisonReadDelay();
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), timeProvider, context.RequestAborted);
 
                 var submission = state.Submitter(year - 1, organisationId);
 
@@ -36,11 +40,15 @@ public static class EprPrnCommonBackendEndpoints
             }
         );
 
-        // Waste Obligations sends each calculation here after comparing it; the stub only counts them.
+        // Waste Obligations sends each calculation here after comparing it; the stub waits the next recorded time,
+        // then only counts it.
         group.MapPost(
             "/api/v1/prn/obligationcalculations/cdp",
-            (PackagingState state) =>
+            async (PackagingState state, TimeProvider timeProvider, HttpContext context) =>
             {
+                var delay = state.NextComparisonResultDelay();
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), timeProvider, context.RequestAborted);
+
                 state.RecordComparisonResult();
 
                 return Results.Ok();

@@ -50,6 +50,9 @@ Endpoints to replicate are:
   - The GET works Azure's figures out from the simulated packaging data with `LegacyObligationCalculator`, a copy of
     Waste Obligations' `ObligationCalculator` and its targets; change both together
   - The POST is accepted and counted only
+  - Both wait the next recorded PRN Common Backend time in `PrnComparisonLatency` (production for the GET, CDP test
+    for the POST, which production doesn't call yet), unless `Packaging__ComparisonReadLatencyMs` or
+    `Packaging__ComparisonResultLatencyMs` sets a fixed delay
 
 ### [waste-submit-reg-packaging-api](https://github.com/DEFRA/waste-submit-reg-packaging-api)
 
