@@ -14,11 +14,14 @@ public class WasteSubmitRegPackagingApiEndpointsTests
 
     private static WebApplicationFactory<Program> Factory(
         int changedPercent = 10,
-        int newSubmitters = 2
+        int newSubmitters = 2,
+        int comparisonLatencyMs = 0
     ) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Packaging:LatencyMs", "0");
+            builder.UseSetting("Packaging:ComparisonReadLatencyMs", comparisonLatencyMs.ToString());
+            builder.UseSetting("Packaging:ComparisonResultLatencyMs", comparisonLatencyMs.ToString());
             builder.UseSetting("Packaging:ChangedSubmittersPercent", changedPercent.ToString());
             builder.UseSetting("Packaging:NewSubmittersPerCall", newSubmitters.ToString());
         });
@@ -225,6 +228,80 @@ public class WasteSubmitRegPackagingApiEndpointsTests
         Assert.Equal([13_485, 13_852, 12_419, 12_715, 15_973, 16_277, 15_724, 13_485], delays);
         state.Reset();
         Assert.Equal(13_485, state.NextCall(2026).DelayMs);
+    }
+
+    [Fact]
+    public void ComparisonLatency_Unset_ReplaysTheRecordedTimesInOrderThenStartsAgain()
+    {
+        var state = new PackagingState(Options.Create(new PackagingOptions()));
+
+        var reads = Enumerable.Range(0, PrnComparisonLatency.ReadMs.Length + 1).Select(_ => state.NextComparisonReadDelay()).ToList();
+        var results = Enumerable.Range(0, 6).Select(_ => state.NextComparisonResultDelay()).ToList();
+
+        Assert.Equal([.. PrnComparisonLatency.ReadMs, 721], reads);
+        Assert.Equal([97, 2_126, 46, 42, 41, 97], results);
+        Assert.Equal(721, state.Summary(2025).LastComparisonReadDelayMs);
+        Assert.Equal(97, state.Summary(2025).LastComparisonResultDelayMs);
+        state.Reset();
+        Assert.Null(state.Summary(2025).LastComparisonReadDelayMs);
+        Assert.Equal(721, state.NextComparisonReadDelay());
+        Assert.Equal(97, state.NextComparisonResultDelay());
+    }
+
+    [Fact]
+    public void ComparisonLatency_RecordedReadTimes_AreTheProductionCalls()
+    {
+        // 431 calls on 16 December 2026 and 17 from the nightly runs to 24 December: median 16 ms, longest 1,311 ms.
+        var sorted = PrnComparisonLatency.ReadMs.Order().ToList();
+
+        Assert.Equal(448, sorted.Count);
+        Assert.Equal(14_031, sorted.Sum());
+        Assert.Equal(12, sorted[0]);
+        Assert.Equal(16, sorted[sorted.Count / 2]);
+        Assert.Equal(1_311, sorted[^1]);
+    }
+
+    [Fact]
+    public void ComparisonLatency_Set_UsesTheFixedDelayForEveryCall()
+    {
+        var state = new PackagingState(Options.Create(new PackagingOptions { ComparisonReadLatencyMs = 250, ComparisonResultLatencyMs = 0 }));
+
+        Assert.All(Enumerable.Range(0, 3), _ => Assert.Equal(250, state.NextComparisonReadDelay()));
+        Assert.All(Enumerable.Range(0, 3), _ => Assert.Equal(0, state.NextComparisonResultDelay()));
+    }
+
+    [Fact]
+    public async Task Comparison_WaitsTheDelayBeforeAnsweringAndCountsOnlyAnsweredCalls()
+    {
+        using var factory = Factory(comparisonLatencyMs: 300);
+        using var client = Client(factory);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        await Read(client, $"/epr-prn-common-backend/api/v1/prn/organisation/{Guid.NewGuid()}/obligation-calculations/2026");
+        var readMs = stopwatch.ElapsedMilliseconds;
+        var posted = await client.PostAsJsonAsync(
+            "/epr-prn-common-backend/api/v1/prn/obligationcalculations/cdp",
+            new { SubmitterId = Guid.NewGuid(), ObligationYear = 2026 },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        Assert.True(readMs >= 300, $"read answered after {readMs} ms");
+        Assert.True(stopwatch.ElapsedMilliseconds >= 600, $"both answered after {stopwatch.ElapsedMilliseconds} ms");
+
+        // A read cancelled during its delay is not counted.
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAsync(
+            $"/epr-prn-common-backend/api/v1/prn/organisation/{Guid.NewGuid()}/obligation-calculations/2026",
+            cancel.Token
+        ));
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        var summary = await Read(client, "/admin/packaging/2025");
+
+        Assert.Equal(1, summary.GetProperty("comparisonReads").GetInt32());
+        Assert.Equal(1, summary.GetProperty("comparisonResults").GetInt32());
+        Assert.Equal(300, summary.GetProperty("lastComparisonReadDelayMs").GetInt32());
+        Assert.Equal(300, summary.GetProperty("lastComparisonResultDelayMs").GetInt32());
     }
 
     [Fact]

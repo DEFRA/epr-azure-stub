@@ -156,10 +156,21 @@ Obligations' calculation and targets (`LegacyObligationCalculator`: change it wi
 out Matching, as it does in production. An unknown submitter gets no rows; a year without targets gets 400.
 `POST /epr-prn-common-backend/api/v1/prn/obligationcalculations/cdp` accepts each compared calculation and counts it.
 
+Both wait before they answer, as PRN Common Backend does. Unset, each call waits the next of the recorded times in
+`PrnComparisonLatency`, in order, then the first again:
+
+- **Read:** the 448 production calls, 431 from the run on 16 December 2026 and 17 from the nightly runs to 24
+  December 2026, timed by Waste Obligations' HTTP client: median 16 ms, 95% within 40 ms, longest 1,311 ms.
+- **Result:** production doesn't send results yet, so the five calls that succeeded on CDP test from 23 to 25
+  December 2026: 97, 2,126, 46, 42 and 41 ms.
+
+`Packaging__ComparisonReadLatencyMs` and `Packaging__ComparisonResultLatencyMs` set a fixed delay instead. A read or
+result is counted once it answers, so one cancelled during its wait isn't.
+
 For a run's records, `GET /admin/packaging/{packagingYear}` returns the data's size (submitters by type,
 producers, materials, bytes), the settings and the sizes in use, the calls so far and the last call's delay, and the
-comparison reads and results (these two count every year). `POST /admin/packaging/reset` starts again: the next call
-waits the first production time and each year returns its first data. An optional JSON body sets sizes for the runs
+comparison reads and results with the last delay of each (these count every year). `POST /admin/packaging/reset` starts again: the next call
+waits the first production time, the comparison calls the first recorded times, and each year returns its first data. An optional JSON body sets sizes for the runs
 after it, for a headroom run on a larger year, for example `{"directRegistrants": 483}` (500 submitters with the 17
 compliance schemes). Sizes left out keep the configured ones, a size out of range gets 400 and changes nothing, and a
 reset without a body goes back to the configured sizes. The state is in memory: deploy one stub replica.

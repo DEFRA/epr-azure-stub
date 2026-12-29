@@ -15,6 +15,16 @@ public sealed record PackagingOptions : IValidatableObject
     [Range(0, 600_000)]
     public int? LatencyMs { get; init; }
 
+    // A fixed delay for every comparison read (GET obligation-calculations). Unset, each read waits the next of the
+    // recorded times in PrnComparisonLatency.ReadMs, in order.
+    [Range(0, 600_000)]
+    public int? ComparisonReadLatencyMs { get; init; }
+
+    // A fixed delay for every comparison result (POST obligationcalculations/cdp). Unset, each result waits the next
+    // of the recorded times in PrnComparisonLatency.ResultMs, in order.
+    [Range(0, 600_000)]
+    public int? ComparisonResultLatencyMs { get; init; }
+
     // The share of submitters whose material figures change on each call after the first for a year.
     [Range(0, 100)]
     public int ChangedSubmittersPercent { get; init; } = 10;

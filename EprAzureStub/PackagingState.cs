@@ -29,7 +29,9 @@ public sealed record PackagingSummary(
     PackagingOptions Settings,
     PackagingSizes Sizes,
     int ComparisonReads,
-    int ComparisonResults
+    int ComparisonResults,
+    int? LastComparisonReadDelayMs,
+    int? LastComparisonResultDelayMs
 );
 
 /// <summary>
@@ -53,6 +55,10 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
     private int? _lastDelayMs;
     private int _comparisonReads;
     private int _comparisonResults;
+    private int _comparisonReadCalls;
+    private int _comparisonResultCalls;
+    private int? _lastComparisonReadDelayMs;
+    private int? _lastComparisonResultDelayMs;
     private PackagingSizes? _sizes;
 
     public PackagingOptions Settings => options.Value;
@@ -96,6 +102,40 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
             var completed = _years.GetValueOrDefault(call.PackagingYear)?.Calls ?? 0;
             if (completed == call.YearCall - 1)
                 _years[call.PackagingYear] = new YearState(call.YearCall, call.Data, call.Body.Length);
+        }
+    }
+
+    /// <summary>
+    /// The delay before the next comparison read answers: the fixed setting, or the next recorded PRN Common Backend
+    /// time. The read is counted once it answers (<see cref="Submitter"/>).
+    /// </summary>
+    public int NextComparisonReadDelay()
+    {
+        lock (_sync)
+        {
+            var call = ++_comparisonReadCalls;
+            var delay = options.Value.ComparisonReadLatencyMs
+                ?? PrnComparisonLatency.ReadMs[(call - 1) % PrnComparisonLatency.ReadMs.Length];
+            _lastComparisonReadDelayMs = delay;
+
+            return delay;
+        }
+    }
+
+    /// <summary>
+    /// The delay before the next comparison result is accepted: the fixed setting, or the next recorded time. The
+    /// result is counted once it is accepted (<see cref="RecordComparisonResult"/>).
+    /// </summary>
+    public int NextComparisonResultDelay()
+    {
+        lock (_sync)
+        {
+            var call = ++_comparisonResultCalls;
+            var delay = options.Value.ComparisonResultLatencyMs
+                ?? PrnComparisonLatency.ResultMs[(call - 1) % PrnComparisonLatency.ResultMs.Length];
+            _lastComparisonResultDelayMs = delay;
+
+            return delay;
         }
     }
 
@@ -143,7 +183,9 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
                 options.Value,
                 _sizes ?? options.Value.Sizes,
                 _comparisonReads,
-                _comparisonResults
+                _comparisonResults,
+                _lastComparisonReadDelayMs,
+                _lastComparisonResultDelayMs
             );
         }
     }
@@ -163,6 +205,10 @@ public sealed class PackagingState(IOptions<PackagingOptions> options)
             _lastDelayMs = null;
             _comparisonReads = 0;
             _comparisonResults = 0;
+            _comparisonReadCalls = 0;
+            _comparisonResultCalls = 0;
+            _lastComparisonReadDelayMs = null;
+            _lastComparisonResultDelayMs = null;
         }
     }
 
